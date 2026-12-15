@@ -3,6 +3,14 @@ from engine import Engine, n
 
 
 class NativeBuffer(unittest.TestCase):
+    def test_exclusive_windows_listener(self):
+        from app import ScopeServer, Handler
+
+        with ScopeServer(("127.0.0.1", 0), Handler) as first:
+            with self.assertRaises(OSError):
+                with ScopeServer(first.server_address, Handler):
+                    self.fail("A second listener claimed the live port")
+
     def test_logits_owned_after_native_reuse(self):
         buf = (n.F * 3)(1.25, -2, 4)
         row = n.copy_logits(n.c.cast(buf, n.c.POINTER(n.F)), 3)
