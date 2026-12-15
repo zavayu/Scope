@@ -53,6 +53,9 @@ let d = {},
   folded = new Set(),
   busy = false,
   polling = false,
+  pending = false,
+  disconnected = false,
+  liveDraft = null,
   errorTimer;
 function warn(msg) {
   $("error").textContent = msg + "   ×";
@@ -94,7 +97,7 @@ function controls() {
     ["running", "paused", "stopping", "loading", "unloading"].includes(
       d.state,
     ) && !offline;
-  const lock = busy || offline;
+  const lock = busy || offline || pending;
   $("state").textContent = offline ? "Offline · " + d.state : d.state;
   $("state").className = offline ? "offline" : d.state;
   $("backend").textContent = d.model?.backend || "";
@@ -104,21 +107,21 @@ function controls() {
     ? [d.model.description, d.model.device, d.model.path].join(" · ")
     : "Choose a local GGUF";
   $("model").disabled = lock;
-  $("open").disabled = busy;
+  $("open").disabled = busy || pending;
   $("open").innerHTML =
     icon("folder") + (offline ? "Return to live" : "Open trace");
   $("save").disabled = !events.length;
   $("compare").disabled = busy || !events.some((x) => x.kind === "token");
   $("run").innerHTML = icon("play") + (paused && !offline ? "Continue" : "Run");
-  $("run").disabled = offline || !d.model || (busy && !paused);
+  $("run").disabled = offline || pending || !d.model || (busy && !paused);
   $("restart").disabled = lock || !d.settings;
-  $("pause").disabled = offline || d.state !== "running";
-  $("stop").disabled = offline || !(paused || d.state === "running");
-  $("layer").disabled = offline || !paused || !debug;
+  $("pause").disabled = pending || offline || d.state !== "running";
+  $("stop").disabled = pending || offline || !(paused || d.state === "running");
+  $("layer").disabled = pending || offline || !paused || !debug;
   $("layer").title = debug
     ? "Advance to the next block (F11)"
     : "Layer capture requires Debug mode";
-  $("token").disabled = offline || !paused;
+  $("token").disabled = pending || offline || !paused;
   for (const id of [
     ...keys,
     "chat",
@@ -140,6 +143,20 @@ function controls() {
       : "Token boundaries only";
   $("strategy").textContent = +$("temp").value ? "Seeded" : "Greedy";
   $("follow").classList.toggle("on", follow);
+  if (disconnected && !offline) {
+    $("state").textContent = "Disconnected";
+    $("state").className = "failed";
+    for (const id of [
+      "model",
+      "run",
+      "pause",
+      "stop",
+      "restart",
+      "layer",
+      "token",
+    ])
+      $(id).disabled = true;
+  }
 }
 $("temp").oninput = controls;
 for (const id of ["debug", "profile"])
@@ -148,6 +165,10 @@ for (const id of ["debug", "profile"])
     controls();
   };
 async function send(cmd, extra = {}) {
+  if (pending || offline || disconnected) return;
+  pending = true;
+  $("error").hidden = true;
+  controls();
   try {
     if (["run", "restart", "token", "layer", "continue"].includes(cmd)) {
       follow = true;
@@ -164,9 +185,13 @@ async function send(cmd, extra = {}) {
       if (v.path) $("path").value = v.path;
       return;
     }
+    if (polling) await polling;
     await poll();
   } catch (err) {
     warn(err.message);
+  } finally {
+    pending = false;
+    controls();
   }
 }
 $("model").onclick = () => {
@@ -346,7 +371,11 @@ function inspect(e) {
   panel.innerHTML = html;
 }
 function trace() {
-  const current = events.at(-1);
+  let current = events.at(-1);
+  if (current?.kind === "evaluated")
+    current = events.findLast(
+      (x) => x.kind === "prefill" || x.kind === "decode",
+    );
   if (follow) selected = current?.id || 0;
   const e = events[selected - 1];
   $("session").textContent = d.settings
@@ -576,23 +605,34 @@ function render(changed) {
   }
   profile(tokens);
 }
-async function poll() {
-  if (offline || polling) return;
-  polling = true;
+function poll() {
+  if (offline) return;
+  if (!polling)
+    polling = readState().finally(() => {
+      polling = false;
+    });
+  return polling;
+}
+async function readState() {
   try {
     const res = await fetch(
       "/state?id=" + (d.id || "") + "&offset=" + events.length,
+      { signal: AbortSignal.timeout(5000) },
     );
+    if (!res.ok) throw Error("Server unavailable");
     const v = await res.json();
     if (offline) return;
     const fresh = v.id !== d.id;
-    if (fresh) {
+    if (fresh || v.offset !== events.length) {
       events = [];
       follow = true;
       folded.clear();
-      populate(v.settings);
+      populate(liveDraft?.id === v.id ? liveDraft.form : v.settings);
+      liveDraft = null;
     }
-    const changed = fresh || v.events.length || v.state !== d.state;
+    const changed =
+      disconnected || fresh || v.events.length || v.state !== d.state;
+    disconnected = false;
     if (v.error && v.error !== d.error) warn(v.error);
     events.push(...v.events);
     if (!v.input) v.input = d.input;
@@ -600,10 +640,10 @@ async function poll() {
     d = v;
     if (changed || busy) render(changed);
   } catch (err) {
-    $("state").textContent = "Disconnected";
-    console.error(err);
-  } finally {
-    polling = false;
+    if (!offline) {
+      disconnected = true;
+      controls();
+    }
   }
 }
 $("save").onclick = () => {
@@ -628,22 +668,64 @@ $("open").onclick = () => {
   d = {};
   poll();
 };
+async function readTrace(f) {
+  if (!f || f.size > 64 * 1024 * 1024) throw Error("Trace too large");
+  const v = JSON.parse(await f.text());
+  const validToken = (t) =>
+    Number.isInteger(t?.id) && typeof t.piece === "string";
+  if (
+    v.version !== 1 ||
+    !["Debug", "Profile"].includes(v.settings?.mode) ||
+    !v.model ||
+    !v.memory ||
+    !Array.isArray(v.events) ||
+    !v.events.length ||
+    v.events.length > 20000 ||
+    !Array.isArray(v.input) ||
+    !v.input.every(validToken) ||
+    typeof v.id !== "string" ||
+    typeof v.output !== "string"
+  )
+    throw Error();
+  let phase = false,
+    evaluated = false;
+  for (const [i, x] of v.events.entries()) {
+    if (x.id !== i + 1 || !Number.isFinite(x.at) || !Number.isInteger(x.pos))
+      throw Error();
+    if (["prefill", "decode"].includes(x.kind)) {
+      phase = true;
+      evaluated = false;
+    } else if (phase && !evaluated && x.kind === "layer") {
+      const a = x.tensor;
+      if (
+        !Array.isArray(a?.values) ||
+        a.values.length > 128 ||
+        !a.values.every((v) => v === null || Number.isFinite(v)) ||
+        !Array.isArray(a.shape) ||
+        !Number.isFinite(a.bytes)
+      )
+        throw Error();
+    } else if (phase && !evaluated && x.kind === "evaluated") {
+      evaluated = true;
+    } else if (phase && evaluated && x.kind === "token") {
+      if (
+        !validToken(x.token) ||
+        !Array.isArray(x.top) ||
+        x.top.length > 8 ||
+        !x.top.every(validToken)
+      )
+        throw Error();
+      phase = false;
+    } else throw Error();
+  }
+  return v;
+}
 $("file").onchange = async () => {
   const f = $("file").files[0];
   if (!f) return;
   try {
-    if (f.size > 64 * 1024 * 1024) throw Error("Trace too large");
-    const v = JSON.parse(await f.text());
-    if (
-      v.version !== 1 ||
-      !v.settings ||
-      !v.model ||
-      !Array.isArray(v.events) ||
-      v.events.length > 20000 ||
-      !Array.isArray(v.input) ||
-      typeof v.id !== "string"
-    )
-      throw Error();
+    const v = await readTrace(f);
+    liveDraft = { id: d.id, form: settings() };
     offline = true;
     d = v;
     events = d.events;
@@ -653,10 +735,7 @@ $("file").onchange = async () => {
     render(true);
   } catch {
     warn("Invalid or unsupported trace");
-    offline = false;
-    d = {};
-    events = [];
-    poll();
+    if (offline) $("open").click();
   }
   $("file").value = "";
 };
@@ -670,9 +749,7 @@ $("dismiss").onclick = () => $("comparison").close();
 $("other").onchange = async () => {
   try {
     const f = $("other").files[0];
-    if (!f || f.size > 64 * 1024 * 1024) throw Error();
-    const other = JSON.parse(await f.text());
-    if (other.version !== 1 || other.events.length > 20000) throw Error();
+    const other = await readTrace(f);
     const a = events.filter((x) => x.kind === "token"),
       b = other.events.filter((x) => x.kind === "token");
     if (!b.length) throw Error();
