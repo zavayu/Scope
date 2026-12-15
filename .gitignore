@@ -10,3 +10,5 @@ node_modules/
 dist/
 release/
 .ruff_cache/
+sdk/python/*.egg-info/
+sdk/python/build/

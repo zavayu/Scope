@@ -2,7 +2,7 @@
 
 import argparse, hashlib, json, os, re, shutil, subprocess, zipfile
 from pathlib import Path
-from install import RUNTIME, ROOT, ARCHIVES, verified, demo
+from download import RUNTIME, ROOT, ARCHIVES, verified, demo
 
 os.chdir(ROOT)
 HEADERS = RUNTIME / "headers"
@@ -15,7 +15,7 @@ def run(*args, **kw):
 
 def worker(variant):
     HEADERS.mkdir(exist_ok=True)
-    for name, sha in json.loads(Path("headers.json").read_text()).items():
+    for name, sha in json.loads(Path("tools/headers.json").read_text()).items():
         url = (
             "https://raw.githubusercontent.com/ggml-org/llama.cpp/b8157/"
             + ("include/" if name == "llama.h" else "ggml/include/")
@@ -112,14 +112,9 @@ def assets():
     if not Path("node_modules/.bin/esbuild.cmd").exists():
         run("npm.cmd", "ci", "--no-audit", "--no-fund")
     run("npm.cmd", "run", "build")
-    for f in [
-        "index.html",
-        "style.css",
-        "ui.js",
-        "workspace.css",
-        "runtime/web/workspace.js",
-    ]:
-        shutil.copy2(f, OUT)
+    for f in ("index.html", "style.css", "ui.js", "workspace.css"):
+        shutil.copy2(ROOT / "frontend" / f, OUT)
+    shutil.copy2(RUNTIME / "web/workspace.js", OUT)
 
 
 def package(variant):
@@ -161,10 +156,11 @@ def package(variant):
             z.write(OUT / name, "Scope/" + name)
         for f in [
             Path("README.md"),
-            Path("scope.png"),
+            Path("assets/scope.png"),
             Path("examples/bench.json"),
-            Path("ARCHITECTURE.md"),
-            Path("scope_trace.py"),
+            Path("docs/ARCHITECTURE.md"),
+            Path("sdk/python/scope_trace.py"),
+            Path("sdk/python/pyproject.toml"),
             *Path("notices").glob("*.txt"),
         ]:
             z.write(f, "Scope/" + f.as_posix())

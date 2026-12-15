@@ -1,8 +1,8 @@
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
-    println!("cargo:rerun-if-changed=favicon.ico");
-    println!("cargo:rerun-if-changed=scope.rc");
+    println!("cargo:rerun-if-changed=assets/favicon.ico");
+    println!("cargo:rerun-if-changed=assets/scope.rc");
     // Cargo may run outside a Visual Studio developer shell.
     let kits = PathBuf::from(env::var_os("ProgramFiles(x86)").unwrap()).join("Windows Kits/10/bin");
     let rc = std::fs::read_dir(kits)
@@ -17,7 +17,7 @@ fn main() {
     let status = Command::new(rc)
         .args(["/nologo", "/fo"])
         .arg(&res)
-        .arg("scope.rc")
+        .arg("assets/scope.rc")
         .status()
         .expect("Install the Windows SDK resource compiler");
     assert!(status.success(), "Could not compile the Scope icon");

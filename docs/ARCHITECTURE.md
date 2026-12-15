@@ -3,7 +3,7 @@
 ## Execution path
 
 1. The Rust executable in `src/main.rs` owns a Tao window, Wry WebView2 view, native file picker and loopback HTTP server. It can also run headless with `--server`. Test mode uses port 8771 and separate data.
-2. `ui.js` owns the toolbar, trace navigation, tensor views, watches and comparison. The TypeScript and React components in `frontend` implement the newer workspaces. The UI build produces local assets. No Node server runs during inference.
+2. `frontend/ui.js` owns the toolbar, trace navigation, tensor views, watches and comparison. The TypeScript and React components in `frontend` implement the newer workspaces. The UI build produces local assets. No Node server runs during inference.
 3. Commands go to `/command` with the current run ID. `/events` streams server-sent updates with event offsets. `/state` provides a complete snapshot for initial load and recovery. Keep the UI and controller from the same build.
 4. `src/session.rs` merges worker messages into the current recording. The host supervises a separate C++20 process using newline-delimited JSON over pipes. An unexpected exit fails the run and preserves received events. A replacement worker starts without the previous model or KV cache.
 5. `worker/main.cpp` and the worker headers own llama.cpp b8157, GGUF metadata, tokenization, inference, sampling and graph callbacks. The process boundary isolates native faults. It provides no sandbox for untrusted models.
@@ -20,8 +20,20 @@ Raw scores come from the model distribution before filtering. Sampling previews 
 
 ## Storage and development
 
+| Directory | Responsibility |
+| --- | --- |
+| `src/` | Rust host, desktop window, session state and history |
+| `worker/` | C++ inference, instrumentation and sampling |
+| `frontend/` | HTML, styles, JavaScript and React workspaces |
+| `assets/` | Desktop resources, logo and README screenshot |
+| `tools/` | Verified downloads, Windows builds and portable packaging |
+| `sdk/python/` | Installable trace reader, benchmark runner and CLI |
+| `tests/` | Native integration tests, SDK tests, Edge workflow and release checks |
+
+The desktop runtime has no Python dependency. Run `python tools/build.py --release --demo --package` from the source root to build all components. To fetch just the verified demo weights, use `python tools/download.py`.
+
 `src/history.rs` stores gzip-compressed snapshots in SQLite. Recording an existing ID updates its snapshot. Opening history does not restore a native inference context. Local HTTP is a desktop transport with no account authentication. Keep the listener on loopback.
 
-`scope_trace.py` reads exported snapshots using only the standard library. Its benchmark runner drives the worker directly. Decode tokens per second uses the mean post-prefill evaluation duration. Compare runs only after checking settings, output lengths, IDs and backend. Memory readings describe worker working set and device-wide usage. KV estimates depend on model layout.
+`sdk/python/scope_trace.py` reads exported snapshots using only the standard library. Its benchmark runner drives the worker directly. Decode tokens per second uses the mean post-prefill evaluation duration. Compare runs only after checking settings, output lengths, IDs and backend. Memory readings describe worker working set and device-wide usage. KV estimates depend on model layout.
 
-For a llama.cpp upgrade, update the pinned header and binary hashes together. Verify callback names, layer counts, greedy IDs, final projection agreement, pause and abort behavior, replay and device selection on both backends. Run the crash recovery and UI suites, then exercise the extracted archive. The older Python bindings are retained as a separate reference implementation.
+For a llama.cpp upgrade, update the pinned header and binary hashes together. Verify callback names, layer counts, greedy IDs, final projection agreement, pause and abort behavior, replay and device selection on both backends. Run the crash recovery and UI suites, then exercise the extracted archive.

@@ -135,13 +135,13 @@ impl Host {
                 r,
                 200,
                 "image/x-icon",
-                include_bytes!("../favicon.ico").to_vec(),
+                include_bytes!("../assets/favicon.ico").to_vec(),
             ),
             "/scope.svg" => respond(
                 r,
                 200,
                 "image/svg+xml",
-                include_bytes!("../scope.svg").to_vec(),
+                include_bytes!("../assets/scope.svg").to_vec(),
             ),
             "/" | "/index.html" | "/ui.js" | "/workspace.js" | "/workspace.css" | "/style.css" => {
                 let f = if route == "/" {
@@ -162,7 +162,7 @@ impl Host {
                         r,
                         404,
                         "text/plain",
-                        b"Build the UI with python build.py --only ui".to_vec(),
+                        b"Build the UI with python tools/build.py --only ui".to_vec(),
                     ),
                 }
             }

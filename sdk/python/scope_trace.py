@@ -9,10 +9,18 @@ import statistics
 import subprocess
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
-DEFAULT_WORKER = ROOT / "dist" / "scope-worker.exe"
-if not DEFAULT_WORKER.exists():
-    DEFAULT_WORKER = ROOT / "scope-worker.exe"
+def worker_path(exe=None):
+    """Find a sibling distribution or checkout worker when running from source."""
+    if exe is not None:
+        return Path(exe).resolve(strict=True)
+    here = Path(__file__).resolve().parent
+    if here.name == "python" and here.parent.name == "sdk":
+        root = here.parent.parent
+        for folder in (root, root / "dist"):
+            candidate = folder / "scope-worker.exe"
+            if candidate.is_file():
+                return candidate
+    raise FileNotFoundError("Pass --worker with the path to scope-worker.exe")
 
 
 class Trace:
@@ -58,9 +66,9 @@ class Trace:
 
 
 class Worker:
-    def __init__(self, exe=DEFAULT_WORKER):
+    def __init__(self, exe=None):
         self.process = subprocess.Popen(
-            [exe],
+            [worker_path(exe)],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             text=True,
@@ -95,7 +103,7 @@ class Worker:
         self.process.stdin.flush()
 
     def load(self, path, backend):
-        self.send(cmd="load", path=str(path.resolve()), backend=backend)
+        self.send(cmd="load", path=str(Path(path).resolve()), backend=backend)
         self.model = self.read()["model"]
 
     def profile(self, prompt, settings):
@@ -132,7 +140,8 @@ class Worker:
                 )
 
 
-def benchmark(config_path):
+def benchmark(config_path, *, worker_exe=None):
+    config_path = Path(config_path)
     config = json.loads(config_path.read_text(encoding="utf8"))
     warmup = config.get("warmup", 1)
     repeat = config.get("repeat", 3)
@@ -141,7 +150,7 @@ def benchmark(config_path):
     for path, backend in itertools.product(
         config["models"], config.get("backends", ["CPU"])
     ):
-        with Worker() as worker:
+        with Worker(worker_exe) as worker:
             worker.load(config_path.parent / path, backend)
             for prompt in config["prompts"]:
                 trials = []
@@ -166,14 +175,19 @@ def benchmark(config_path):
                 )
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=["inspect", "bench"])
     parser.add_argument("file", type=Path)
+    parser.add_argument("--worker", type=Path, help="Native scope-worker.exe for benchmarks")
     args = parser.parse_args()
     results = (
-        list(benchmark(args.file))
+        list(benchmark(args.file, worker_exe=args.worker))
         if args.action == "bench"
         else Trace.open(args.file).summary()
     )
     print(json.dumps(results, indent=2))
+
+
+if __name__ == "__main__":
+    main()

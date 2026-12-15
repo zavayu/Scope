@@ -8,6 +8,8 @@ import unittest
 import zipfile
 
 import test_host
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk/python"))
 from scope_trace import Trace
 
 
@@ -27,8 +29,12 @@ class Portable(unittest.TestCase):
                     if name.endswith(".json"):
                         self.assertEqual(name, "Scope/examples/bench.json")
                 z.extractall(folder)
-            for asset in ["scope.png", "workspace.js", "README.md", "index.html"]:
+            for asset in [
+                "assets/scope.png", "docs/ARCHITECTURE.md", "sdk/python/pyproject.toml",
+                "workspace.js", "README.md", "index.html",
+            ]:
                 self.assertTrue((root / asset).is_file())
+            sdk = root / "sdk/python/scope_trace.py"
             with subprocess.Popen(
                 [root / "scope.exe", "--server", "--test"],
                 cwd=root, stdout=subprocess.PIPE
@@ -49,12 +55,23 @@ class Portable(unittest.TestCase):
                     self.assertEqual(len(run.layers(1)), 24)
                     self.assertEqual(len(run.tokens[0]["lens"]), 24)
                     result = subprocess.check_output(
-                        [sys.executable, "scope_trace.py", "inspect", trace], cwd=root
+                        [sys.executable, "-I", sdk, "inspect", trace], cwd=root
                     )
                     self.assertEqual(json.loads(result)["output"], " Paris.")
                 finally:
                     server.terminate()
                     server.wait(timeout=5)
+
+            config = root / "trial.json"
+            config.write_text(json.dumps({
+                "models": [str(Path("models/qwen.gguf").resolve())],
+                "prompts": ["The capital of France is"],
+                "warmup": 0, "repeat": 1, "settings": {"limit": 2},
+            }), encoding="utf8")
+            result = subprocess.check_output(
+                [sys.executable, "-I", sdk, "bench", config], cwd=root, timeout=60
+            )
+            self.assertEqual(json.loads(result)[0]["trials"][0]["ids"], [12095, 13])
 
 
 if __name__ == "__main__":

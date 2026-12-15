@@ -10,10 +10,10 @@
   <a href="#follow-a-prediction">Guided example</a> ·
   <a href="#build-from-source">Build from source</a> ·
   <a href="#python-tools">Python tools</a> ·
-  <a href="./ARCHITECTURE.md">Architecture</a>
+  <a href="./docs/ARCHITECTURE.md">Architecture</a>
 </p>
 
-![Scope’s Lens workspace showing the rank of “Paris” across 24 layers of Qwen2.5, with generation settings and a timing breakdown](./scope.png)
+![Scope’s Lens workspace showing the rank of “Paris” across 24 layers of Qwen2.5, with generation settings and a timing breakdown](./assets/scope.png)
 
 *When does “Paris” become the leading prediction? In this CPU run, it first ranks #1 at layer 21. By the final layer, the projected probability matches the model’s raw probability of 45.40%.*
 
@@ -67,7 +67,7 @@ Reproduce the screenshot with a five-token prompt and a single captured predicti
 Install Python 3.11+, `curl.exe`, Node.js with npm, stable Rust for MSVC, and Visual Studio 2022 C++ Build Tools with the Windows SDK. Run these commands from the repository root.
 
 ```bat
-python build.py --release --demo --package
+python tools/build.py --release --demo --package
 dist\scope.exe
 ```
 
@@ -87,39 +87,36 @@ For a CPU-only build, add `--cpu-only` in a clean checkout. Close Scope before r
 Rebuild just the component you changed.
 
 ```bat
-python build.py --only ui
-python build.py --only worker
-python build.py --only host --release
+python tools/build.py --only ui
+python tools/build.py --only worker
+python tools/build.py --only host --release
 ```
 
 Run the checks after building with the demo weights. The UI suite uses Edge. Leave port `8771` free for tests.
 
 ```bat
-python -m unittest -v test_worker test_host
-node test_ui.cjs
+python -m unittest discover -s tests -v
+npm test
 cargo clippy --locked --release --no-deps
-python check_release.py
+python tests/check_release.py
 ```
 
-The release check extracts the default Vulkan ZIP into a temporary directory, runs CPU inference, and reads the trace with the packaged Python tools. For a different archive, pass its path to `check_release.py`.
-
-The optional Python reference implementation has a separate test suite.
-
-```bat
-python install.py --demo
-python -m unittest -v test_engine
-```
+The release check extracts the default Vulkan ZIP into a temporary directory, runs CPU inference, and reads the trace with the packaged Python tools. For a different archive, pass its path to `tests/check_release.py`.
 
 </details>
 
 ## Python tools
 
-Use Python 3.11+ from the repository root or extracted `Scope` directory. The analysis tools use only the standard library.
+Use Python 3.11+ from the repository root or extracted `Scope` directory. The scripts run directly with the standard library. To import `scope_trace` in notebooks or use the `scope-trace` command from another directory, install the SDK in your Python environment.
+
+```bat
+python -m pip install ./sdk/python
+```
 
 ### Inspect an exported trace
 
 ```bat
-python scope_trace.py inspect trace.json
+python sdk/python/scope_trace.py inspect trace.json
 ```
 
 ```python
@@ -137,8 +134,10 @@ for block in run.layers(1):
 Edit [examples/bench.json](./examples/bench.json) to point to your GGUF. Model paths are relative to the configuration file. Remove `Vulkan` from the backends list on CPU-only systems.
 
 ```bat
-python scope_trace.py bench examples/bench.json
+python sdk/python/scope_trace.py bench examples/bench.json
 ```
+
+The script finds the worker in the checkout or extracted archive. With the installed SDK, pass the executable explicitly. For example, from the repository root run `scope-trace bench examples/bench.json --worker dist/scope-worker.exe`. Offline trace inspection needs no worker.
 
 For interactive timing, select **Profile**. Debug capture synchronizes device work, and the lens adds a projection pass. Keep the prompt, context, and output length fixed. Use temperature zero and check token IDs alongside median timings. Decode throughput excludes sampling and display time. GPU memory reflects device-wide usage.
 
@@ -152,4 +151,4 @@ For interactive timing, select **Profile**. Debug capture synchronizes device wo
 - **Capture limits** — Context spans 128–4096 tokens. Generation supports 1–128 positions including any end token. Leave room for the output. Operation stepping covers selected graph boundaries.
 - **Recovery** — If the inference worker crashes, reload the model after it restarts. Try CPU if Vulkan fails. For browser diagnostics, launch `dist\scope.exe --server` and open [localhost](http://127.0.0.1:8770).
 
-See the [architecture guide](./ARCHITECTURE.md) for the Rust desktop host, C++ inference worker, trace format, and measurement methodology.
+See the [architecture guide](./docs/ARCHITECTURE.md) for the Rust desktop host, C++ inference worker, trace format, and measurement methodology.

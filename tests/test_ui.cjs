@@ -43,7 +43,7 @@ const assert = require("node:assert/strict");
     assert.deepEqual(alpha, [255, 0, 0, 0, 0]);
     const favicon = await page.request.get("http://127.0.0.1:8771/favicon.ico");
     assert.equal(favicon.headers()["content-type"], "image/x-icon");
-    assert.deepEqual(await favicon.body(), require("node:fs").readFileSync("favicon.ico"));
+    assert.deepEqual(await favicon.body(), require("node:fs").readFileSync("assets/favicon.ico"));
     const tab = (name) => page.click('[data-page="' + name + '"]');
     if (await page.isEnabled("#stop")) {
       await click("stop");
