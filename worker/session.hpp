@@ -11,7 +11,7 @@ struct Session {
   Model &m;
   J s;
   Time::time_point start = Time::now();
-  double waiting = 0, last = 0;
+  double waiting = 0, last = 0, lastOperation = 0;
   int seq = 0, seen = 0, step = 0, pos = 0, end = 0;
   string error, output, goal;
   bool collect = false;
@@ -97,8 +97,8 @@ struct Session {
     return true;
   }
   void capture(ggml_tensor *t) {
-    double duration = active() - last;
     bool block = strncmp(t->name, "l_out-", 6) == 0;
+    double duration = active() - (block ? last : lastOperation);
     int index = stoi(strrchr(t->name, '-') + 1);
     require((!block || index == seen++) && t->type == GGML_TYPE_F32 &&
                 ggml_is_contiguous(t) && t->ne[0] == m.width,
@@ -138,8 +138,9 @@ struct Session {
       why = s["opBreak"] == true ? "Operation breakpoint" : "";
     event(block ? "layer" : "operation",
           {{"layer", index}, {"tensor", move(a)}, {"ms", duration}}, why);
+    lastOperation = active();
     if (block)
-      last = active();
+      last = lastOperation;
   }
   void run() {
     for (auto [key, lo, hi] :
@@ -216,7 +217,7 @@ struct Session {
       seen = 0;
       event(step ? "decode" : "prefill");
       auto batch = llama_batch_get_one(step ? &prev : ids.data() + pos, size);
-      double begin = last = active();
+      double begin = last = lastOperation = active();
       int code = llama_decode(ctx.get(), batch);
       if (stopped)
         return;

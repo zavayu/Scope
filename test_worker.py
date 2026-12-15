@@ -1,4 +1,4 @@
-import subprocess, unittest, json, pathlib
+import subprocess, unittest, json, pathlib, time
 
 
 class Worker(unittest.TestCase):
@@ -102,6 +102,64 @@ class Worker(unittest.TestCase):
 
     def test_cpu(self):
         self.exercise("CPU")
+
+    def test_seed_batches_chat_limits_and_reuse(self):
+        self.send(
+            "load", path=str(pathlib.Path("models/qwen.gguf").resolve()), backend="CPU"
+        )
+        info = self.until("ready")["model"]
+        self.assertEqual(
+            info["sha256"],
+            "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+        )
+        settings = dict(
+            prompt=" Science" * 520,
+            mode="Profile",
+            context=1024,
+            limit=4,
+            temp=0.8,
+            p=0.95,
+            k=40,
+            seed=129,
+        )
+        for key, value in [
+            ("limit", 129),
+            ("temp", -1),
+            ("context", 256),
+            ("expectedInput", [8]),
+        ]:
+            self.send("run", settings={**settings, key: value})
+            frame = json.loads(self.child.stdout.readline())
+            self.assertEqual(frame["state"], "failed")
+        results = []
+        for _ in range(2):
+            self.events.clear()
+            self.send("run", settings=settings)
+            results.append(self.until("completed")["output"])
+            self.assertEqual(
+                [e["pos"] for e in self.events if e["kind"] == "prefill"], [0, 512]
+            )
+        self.assertEqual(*results)
+        for i in range(6):
+            self.events.clear()
+            self.send(
+                "run",
+                settings=dict(
+                    prompt="Hello",
+                    chat=True,
+                    context=512,
+                    limit=1,
+                    mode="Debug",
+                    first=True,
+                ),
+            )
+            self.until("paused")
+            time.sleep(0.025)
+            self.send("token")
+            end = self.until("completed")
+            self.assertGreater(end["elapsed"] - end["active"], 20)
+            self.assertGreater(self.events[0]["last"], 1)
+            self.assertEqual(self.events[-1]["number"], 1)
 
     def test_gpu(self):
         if not self.gpu:

@@ -302,6 +302,10 @@ function inspect(e) {
     ? "#" + e.id + (e.id !== events.length ? " · Snapshot" : "")
     : "";
   const panel = $("inspector");
+  if (panel.dataset.event !== d.id + "-" + e?.id) {
+    panel.parentElement.scrollTop = 0;
+    panel.dataset.event = d.id + "-" + e?.id;
+  }
   if (!e) {
     panel.innerHTML = empty(
       "inspect",
@@ -433,7 +437,22 @@ function inspect(e) {
         : "Layer snapshots are disabled in Profile mode.") +
       "</p></div>";
   }
+  if (e.kind === "layer")
+    html +=
+      '<div class="pad"><button id="pinLayer">' +
+      (watches.has(e.layer) ? "Unpin" : "Watch") +
+      " layer " +
+      esc(e.layer) +
+      " norm</button></div>";
   panel.innerHTML = html;
+  if ($("pinLayer"))
+    $("pinLayer").onclick = () => {
+      if (watches.has(e.layer)) watches.delete(e.layer);
+      else watches.add(e.layer);
+      localStorage.setItem("scope-watches", JSON.stringify([...watches]));
+      inspect(e);
+      watchValues();
+    };
   if ($("showTokens"))
     $("showTokens").onclick = () => window.Scope.go("Tokens");
   if ($("showLens")) $("showLens").onclick = () => window.Scope.go("Lens");
@@ -502,7 +521,9 @@ function trace() {
     );
   }
   for (const { x, items, ms } of groups) {
-    const closed = folded.has(x.id);
+    const closed =
+      folded.has(x.id) ||
+      (follow && d.state === "running" && current.step - x.step > 6);
     html += row(
       x,
       '<button data-fold="' +
@@ -672,6 +693,7 @@ function profile(tokens) {
 }
 function render(changed) {
   controls();
+  watchValues();
   const tokens = events.filter((x) => x.kind === "token");
   if (changed) {
     $("count").textContent = d.input.length || "";
@@ -865,6 +887,44 @@ $("file").onchange = async () => {
     if (offline) $("open").click();
   }
   $("file").value = "";
+};
+const watches = new Set(
+  JSON.parse(localStorage.getItem("scope-watches") || "[]"),
+);
+function watchValues() {
+  $("watches").hidden = !watches.size;
+  $("watchList").innerHTML = [...watches]
+    .map((layer) => {
+      const hits = events.filter(
+        (e) => e.kind === "layer" && e.layer === layer,
+      );
+      const hit = hits.at(-1);
+      return (
+        '<div class="line"><button data-watch="' +
+        Number(layer) +
+        '" title="Remove watch">×</button>Layer ' +
+        esc(layer) +
+        ' · norm <b class="spacer"></b><button data-jump="' +
+        Number(hit?.id) +
+        '" ' +
+        (hit ? "" : "disabled") +
+        ' title="Latest captured sample · inspect">' +
+        fmt(hit?.tensor.norm, 4) +
+        "</button></div>"
+      );
+    })
+    .join("");
+}
+$("watchList").onclick = (e) => {
+  if (e.target.dataset.watch != null) {
+    watches.delete(+e.target.dataset.watch);
+    localStorage.setItem("scope-watches", JSON.stringify([...watches]));
+    watchValues();
+    inspect(events[selected - 1]);
+  } else if (e.target.dataset.jump) {
+    window.Scope.go("Trace");
+    select(+e.target.dataset.jump, true);
+  }
 };
 const persisted = localStorage.getItem("scope-form");
 if (persisted) {

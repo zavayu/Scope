@@ -165,7 +165,37 @@ fn main() -> Result<()> {
     let headless = env::args().any(|a| a == "--server");
     let host = format!("127.0.0.1:{}", if test { 8771 } else { 8770 });
     let url = format!("http://{host}");
-    let server = Server::http(&host)?;
+    let server = match Server::http(&host) {
+        Ok(server) => server,
+        Err(err) if !test => {
+            if let Ok(mut peer) = std::net::TcpStream::connect(&host) {
+                peer.set_read_timeout(Some(Duration::from_secs(2)))?;
+                write!(
+                    peer,
+                    "GET /health HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"
+                )?;
+                let mut response = String::new();
+                let _ = peer.take(2048).read_to_string(&mut response);
+                if response.contains(r#""service":"scope","version":2"#) {
+                    if !headless {
+                        // Reuse the running session, including when launched in server mode.
+                        std::process::Command::new("explorer.exe")
+                            .arg(url)
+                            .spawn()?;
+                    }
+                    return Ok(());
+                }
+            }
+            if !headless {
+                rfd::MessageDialog::new()
+                    .set_title("Scope could not start")
+                    .set_description(format!("Cannot listen on {host}. {err}"))
+                    .show();
+            }
+            return Err(err);
+        }
+        Err(err) => return Err(err),
+    };
     let home = if test {
         dir.join(".test")
     } else {

@@ -45,6 +45,13 @@ class Host(unittest.TestCase):
         )
         self.wait("ready")
 
+    def test_exclusive_windows_listener(self):
+        with subprocess.Popen(
+            ["dist/scope.exe", "--server", "--test"], stderr=subprocess.PIPE
+        ) as duplicate:
+            self.assertNotEqual(duplicate.wait(timeout=5), 0)
+        self.wait("idle")
+
     def test_stream_and_history(self):
         self.load()
         with http.urlopen(BASE + "/events", timeout=5) as stream:

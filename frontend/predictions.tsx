@@ -21,6 +21,7 @@ type Props = { ctx: Context; go: (p: string) => void };
 export function Lens({ ctx, go }: Props) {
   const token = ctx.events.find((e) => e.lens?.length);
   const [hover, setHover] = useState<number | null>(null);
+  const [metric, setMetric] = useState("Probability");
   if (!token?.lens)
     return (
       <div className="blank">
@@ -46,7 +47,7 @@ export function Lens({ ctx, go }: Props) {
     );
   const rows = token.lens,
     last = rows.at(-1)!,
-    focus = rows[hover ?? rows.length - 1];
+    focus = rows[hover ?? rows.length - 1] ?? last;
   const first = rows.find((r) => r.rank === 1);
   const jump = (layer: number) => {
     const e = ctx.events.findLast(
@@ -59,7 +60,27 @@ export function Lens({ ctx, go }: Props) {
   };
   const x = (i: number) => 36 + (i * 720) / Math.max(1, rows.length - 1);
   const y = (p: number) => 166 - 145 * p;
-  const points = rows.map((r, i) => [x(i), y(r.prob)].join(",")).join(" ");
+  const maxBits = Math.max(
+    4,
+    4 * Math.ceil(Math.max(...rows.map((r) => r.entropy)) / 4),
+  );
+  const decades = Math.max(
+    1,
+    Math.ceil(Math.log10(Math.max(...rows.map((r) => r.rank)))),
+  );
+  const position = (r: typeof last) =>
+    y(
+      metric === "Probability"
+        ? r.prob
+        : metric === "Entropy"
+          ? r.entropy / maxBits
+          : 1 - Math.log10(r.rank) / decades,
+    );
+  const points = rows.map((r, i) => [x(i), position(r)].join(",")).join(" ");
+  const ticks =
+    metric === "Rank"
+      ? Array.from({ length: decades + 1 }, (_, i) => i / decades)
+      : [0, 0.25, 0.5, 0.75, 1];
   return (
     <div className="surface">
       <div className="title">
@@ -81,7 +102,8 @@ export function Lens({ ctx, go }: Props) {
       </div>
       <div className="readings">
         <span>
-          Sampled piece<b className="mint">{text(token.token)}</b>
+          {token.forced ? "Forced" : "Sampled"} piece
+          <b className="mint">{text(token.token)}</b>
         </span>
         <span>
           First ranked #1<b>{first ? "Layer " + first.layer : "Never"}</b>
@@ -95,10 +117,20 @@ export function Lens({ ctx, go }: Props) {
       </div>
       <div className="plot">
         <div className="line">
-          <strong>Probability of {JSON.stringify(token.token.piece)}</strong>
+          <div className="switch">
+            {["Probability", "Rank", "Entropy"].map((name) => (
+              <button
+                key={name}
+                onClick={() => setMetric(name)}
+                className={metric === name ? "on" : ""}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
           <small>
             Layer {focus.layer} · {pct(focus.prob)} · rank #
-            {focus.rank.toLocaleString()}
+            {focus.rank.toLocaleString()} · {fmt(focus.entropy)} bits
           </small>
         </div>
         <svg
@@ -112,11 +144,18 @@ export function Lens({ ctx, go }: Props) {
               <stop offset="1" stopColor="#8f7eff" stopOpacity="0" />
             </linearGradient>
           </defs>
-          {[0, 0.25, 0.5, 0.75, 1].map((p) => (
+          {ticks.map((p) => (
             <g key={p}>
               <line x1="36" x2="756" y1={y(p)} y2={y(p)} />
               <text x="0" y={y(p) + 4}>
-                {100 * p}%
+                {metric === "Probability"
+                  ? 100 * p + "%"
+                  : metric === "Entropy"
+                    ? maxBits * p + " b"
+                    : Math.round(10 ** ((1 - p) * decades))
+                        .toString()
+                        .replace(/000000$/, "M")
+                        .replace(/000$/, "k")}
               </text>
             </g>
           ))}
@@ -145,7 +184,7 @@ export function Lens({ ctx, go }: Props) {
               )}
               <circle
                 cx={x(i)}
-                cy={y(r.prob)}
+                cy={position(r)}
                 r={focus.layer === i ? 5 : 3}
                 fill={r.rank === 1 ? "#5cdbb3" : "#b4a2ff"}
               />
@@ -155,8 +194,8 @@ export function Lens({ ctx, go }: Props) {
                 </text>
               )}
               <rect
-                x={x(i) - 360 / (rows.length - 1)}
-                width={720 / (rows.length - 1)}
+                x={x(i) - 360 / Math.max(1, rows.length - 1)}
+                width={720 / Math.max(1, rows.length - 1)}
                 height="190"
                 fill="transparent"
               >
@@ -211,7 +250,8 @@ export function Lens({ ctx, go }: Props) {
 }
 export function Tokens({ ctx, go }: Props) {
   const tokens = ctx.events.filter((e) => e.kind === "token");
-  const e = tokens.find((t) => t.id === ctx.selected) ?? tokens.at(-1);
+  const source = ctx.events[ctx.selected - 1];
+  const e = tokens.find((t) => t.step === source?.step) ?? tokens.at(-1);
   if (!e)
     return (
       <div className="blank">

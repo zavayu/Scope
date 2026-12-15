@@ -25,9 +25,9 @@ using Time = chrono::steady_clock;
 double ms(Time::time_point t) {
   return chrono::duration<double, milli>(Time::now() - t).count();
 }
-void require(bool ok, string message) {
+void require(bool ok, string_view message) {
   if (!ok)
-    throw runtime_error(message);
+    throw runtime_error(string(message));
 }
 struct Digest {
   BCRYPT_HASH_HANDLE handle = nullptr;
