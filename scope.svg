@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="32" height="32">
+  <title>Scope</title>
+  <defs>
+    <linearGradient id="upper" x2="1" y2="0">
+      <stop stop-color="#1261b9"/>
+      <stop offset=".6" stop-color="#169de6"/>
+      <stop offset="1" stop-color="#37c5ff"/>
+    </linearGradient>
+    <linearGradient id="lower" x2="1" y2="0">
+      <stop stop-color="#269ef5"/>
+      <stop offset="1" stop-color="#114ca8"/>
+    </linearGradient>
+    <linearGradient id="face" x2="1" y2="1">
+      <stop stop-color="#80eaff"/>
+      <stop offset="1" stop-color="#269dff"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#upper)" d="M3 8 21 1q1-.4 2 0l6 2.5V10l-7-3-19 7Z"/>
+  <path fill="url(#lower)" d="M29 24 11 31q-1 .4-2 0l-6-2.5V22l7 3 19-7Z"/>
+  <path fill="url(#face)" d="M3 8 29 18v6L3 14Z"/>
+  <path fill="#1680cd" d="M22 .8q.5 0 1 .2l6 2.5V10l-7-3Z"/>
+  <path fill="#60d5ff" d="M10 31.2q-.5 0-1-.2l-6-2.5V22l7 3Z"/>
+</svg>

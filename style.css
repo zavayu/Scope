@@ -51,6 +51,7 @@ header {
   background: #191b1d;
 }
 .brand {
+  gap: 7px;
   font-size: 16px;
   font-weight: 600;
   padding-right: 10px;

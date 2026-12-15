@@ -131,7 +131,18 @@ impl Host {
                 v["files"] = json!(self.files);
                 reply(r, v)
             }
-            "/favicon.ico" => respond(r, 204, "text/plain", vec![]),
+            "/favicon.ico" => respond(
+                r,
+                200,
+                "image/x-icon",
+                include_bytes!("../favicon.ico").to_vec(),
+            ),
+            "/scope.svg" => respond(
+                r,
+                200,
+                "image/svg+xml",
+                include_bytes!("../scope.svg").to_vec(),
+            ),
             "/" | "/index.html" | "/ui.js" | "/workspace.js" | "/workspace.css" | "/style.css" => {
                 let f = if route == "/" {
                     "index.html"
@@ -240,13 +251,22 @@ fn main() -> Result<()> {
 }
 fn desktop(url: String, home: PathBuf) -> Result<()> {
     use tao::{
-        dpi::LogicalSize,
+        dpi::{LogicalSize, PhysicalSize},
         event::{Event, WindowEvent},
         event_loop::{ControlFlow, EventLoop},
-        window::WindowBuilder,
+        platform::windows::{IconExtWindows, WindowBuilderExtWindows},
+        window::{Icon, WindowBuilder},
     };
     let el = EventLoop::new();
     let win = WindowBuilder::new()
+        .with_window_icon(Some(Icon::from_resource(
+            1,
+            Some(PhysicalSize::new(16, 16)),
+        )?))
+        .with_taskbar_icon(Some(Icon::from_resource(
+            1,
+            Some(PhysicalSize::new(48, 48)),
+        )?))
         .with_title("Scope  •  Inference debugger")
         .with_inner_size(LogicalSize::new(1440., 900.))
         .with_min_inner_size(LogicalSize::new(1090., 720.))

@@ -30,6 +30,20 @@ const assert = require("node:assert/strict");
     const state = (s) => page.waitForSelector("#state." + s);
     await page.goto("http://127.0.0.1:8771");
     await state("idle");
+    const alpha = await page.locator(".brand img").evaluate(async (img) => {
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 32;
+      const ctx = canvas.getContext("2d");
+      ctx.drawImage(img, 0, 0, 32, 32);
+      return [[16, 16], [16, 0], [16, 11], [16, 20], [16, 31]].map(
+        ([x, y]) => ctx.getImageData(x, y, 1, 1).data[3],
+      );
+    });
+    assert.deepEqual(alpha, [255, 0, 0, 0, 0]);
+    const favicon = await page.request.get("http://127.0.0.1:8771/favicon.ico");
+    assert.equal(favicon.headers()["content-type"], "image/x-icon");
+    assert.deepEqual(await favicon.body(), require("node:fs").readFileSync("favicon.ico"));
     const tab = (name) => page.click('[data-page="' + name + '"]');
     if (await page.isEnabled("#stop")) {
       await click("stop");
