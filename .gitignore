@@ -4,3 +4,8 @@ models/
 __pycache__/
 *.trace.json
 *.log
+target/
+node_modules/
+.scope/
+dist/
+.ruff_cache/
