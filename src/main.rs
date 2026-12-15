@@ -143,7 +143,7 @@ impl Host {
                 "image/svg+xml",
                 include_bytes!("../assets/scope.svg").to_vec(),
             ),
-            "/" | "/index.html" | "/ui.js" | "/workspace.js" | "/workspace.css" | "/style.css" => {
+            "/" | "/index.html" | "/workspace.js" | "/workspace.css" | "/style.css" => {
                 let f = if route == "/" {
                     "index.html"
                 } else {

@@ -179,8 +179,8 @@ nav svg {
 nav {
   gap: 5px;
 }
-header button,
-nav button,
+header > button,
+nav > button,
 .switch button,
 #follow,
 #close {

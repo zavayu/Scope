@@ -112,7 +112,7 @@ def assets():
     if not Path("node_modules/.bin/esbuild.cmd").exists():
         run("npm.cmd", "ci", "--no-audit", "--no-fund")
     run("npm.cmd", "run", "build")
-    for f in ("index.html", "style.css", "ui.js", "workspace.css"):
+    for f in ("index.html", "style.css", "workspace.css"):
         shutil.copy2(ROOT / "frontend" / f, OUT)
     shutil.copy2(RUNTIME / "web/workspace.js", OUT)
 
@@ -127,7 +127,6 @@ def package(variant):
         "scope-worker.exe",
         "index.html",
         "style.css",
-        "ui.js",
         "workspace.css",
         "workspace.js",
     ]

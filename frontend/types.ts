@@ -33,7 +33,25 @@ export type Frame = Distribution & {
   lens?: LensRow[];
   projectionMs: number;
   memory: { rss: number; vram: number | null };
-  tensor: { norm: number; values: number[] };
+  last: number;
+  wall: number;
+  begin?: number;
+  projectionBegin: number;
+  tensor: {
+    name: string;
+    op?: string;
+    shape: number[];
+    dtype: string;
+    device: string;
+    bytes: number;
+    min: number;
+    max: number;
+    mean: number;
+    std: number;
+    invalid: number;
+    norm: number;
+    values: (number | null)[];
+  };
 };
 export type Settings = {
   mode: string;
@@ -47,10 +65,19 @@ export type Settings = {
   chat: boolean;
   first: boolean;
   lens: number | null;
+  layer?: number | null;
+  token?: number | null;
+  opLayer?: number | null;
+  opBreak?: boolean;
+  entropy?: number | null;
+  prob?: number | null;
+  norm?: number | null;
   prefix?: number[];
   parent?: string;
 };
 export type Model = {
+  runtime: string;
+  threads: number;
   file: string;
   name: string;
   path: string;
@@ -74,6 +101,12 @@ export type Model = {
 export type Snapshot = {
   id: string;
   model?: Model;
+  lostModel?: Model;
+  memory: Frame["memory"];
+  load: number;
+  files?: string[];
+  gpu?: string;
+  version: number;
   input: Token[];
   settings: Settings;
   state: string;
@@ -106,18 +139,12 @@ export const pct = (v: number) =>
       ? "<0.01%"
       : (v * 100).toFixed(2) + "%"
     : "—";
-export const fmt = (v: number) => (Number.isFinite(v) ? v.toFixed(2) : "—");
+export const fmt = (v: number | null | undefined, digits = 2) =>
+  v != null && Number.isFinite(v) ? v.toFixed(digits) : "—";
 export const mb = (v: number) =>
   Number.isFinite(v) ? (v / 1048576).toFixed(1) + " MiB" : "—";
-export const $ = (id: string) => document.getElementById(id)!;
-export async function command<T>(cmd: string, extra: object = {}): Promise<T> {
-  const res = await fetch("/command", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ cmd, ...extra }),
-  });
-  const data = await res.json();
-  if (!res.ok || (data.error && !data.version))
-    throw Error(data.error || "Request failed");
-  return data;
-}
+export const $ = <T extends HTMLElement = HTMLElement>(id: string) =>
+  document.getElementById(id)! as T;
+export const piece = (token: Token) => text(token).replaceAll("\t", "⇥");
+
+export type WorkspaceProps = { ctx: Context; go: (page: string) => void };

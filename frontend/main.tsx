@@ -1,164 +1,144 @@
+import { Tokens } from "./workspaces/Tokens";
+import { Lens } from "./workspaces/Lens";
+import { Bench } from "./workspaces/Bench";
+import { Performance } from "./workspaces/Performance";
+import { History } from "./workspaces/History";
+import { Explore } from "./workspaces/Explore";
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
-import { Command } from "cmdk";
-import { Pause, Play, RotateCcw, Search, Square } from "lucide-react";
-import { Lens, Tokens } from "./predictions";
-import { Bench, Performance, History, Explore } from "./analysis";
+import { useCallback, useState } from "react";
 import { Context, $ } from "./types";
+import { Commands, pages } from "./components/Commands";
+import { Toolbar } from "./components/Toolbar";
+import { RecordingActions } from "./components/RecordingActions";
+import { Comparison } from "./components/Comparison";
+import { ExecutionTrace } from "./components/ExecutionTrace";
+import { Inspector } from "./components/Inspector";
+import { WatchList, useWatches } from "./components/Watches";
+import { PerformanceTimeline } from "./components/PerformanceTimeline";
+import { SessionOutput } from "./components/SessionOutput";
+import { useTraceNavigation, currentFrame } from "./hooks/useTraceNavigation";
+import { useDebugger } from "./hooks/useDebugger";
 
-const pages = ["Trace", "Lens", "Tokens", "Performance", "Model", "Bench", "History"];
-const host = createRoot($("workspaces"));
-let current: Context,
-  page = "Trace";
-function go(name: string) {
-  page = name;
-  if (page === "Trace") delete document.body.dataset.panel;
-  else document.body.dataset.panel = "open";
-  $("workspace").hidden = page === "Trace";
-  $("workspace").scrollTop = 0;
-  render();
-}
-function render() {
-  if (!current) return;
-  const props = { ctx: current, go };
-  const Component = (
-    { Lens, Tokens, Model: Explore, History, Performance } as Record<
-      string,
-      typeof Lens
-    >
-  )[page];
-  host.render(
+import "./panels";
+
+const workspaces: Record<string, typeof Lens> = {
+  Lens,
+  Tokens,
+  Model: Explore,
+  History,
+  Performance,
+};
+function App() {
+  const [page, setPage] = useState("Trace");
+  const go = useCallback((name: string) => {
+    setPage(name);
+    if (name === "Trace") delete document.body.dataset.panel;
+    else document.body.dataset.panel = "open";
+    $("workspace").hidden = name === "Trace";
+    $("workspace").scrollTop = 0;
+  }, []);
+  const nav = useTraceNavigation();
+  const session = useDebugger(nav.reset);
+  const watches = useWatches();
+  const { snapshot: d, pending, disconnected, comparison } = session;
+  if (!d)
+    return (
+      <span id="state">{disconnected ? "Disconnected" : "Connecting"}</span>
+    );
+  const events = d.events;
+  const ctx: Context = {
+    d,
+    events,
+    settings: session.settings,
+    select: nav.select,
+    selected: nav.selection ?? currentFrame(events)?.id ?? 0,
+    busy: session.busy,
+    offline: session.offline,
+    send: session.send,
+    warn: session.warn,
+    openRecording: session.openRecording,
+    compareRuns: session.compareRuns,
+  };
+  const tokens = events.filter((e) => e.kind === "token");
+  function jump(id: number, target = "Trace") {
+    go(target);
+    nav.select(id, true);
+  }
+  const Component = workspaces[page];
+  return (
     <>
-      {createPortal(<Play size={14} />, $("runIcon"))}
-      {createPortal(<Pause size={14} />, $("pauseIcon"))}
-      {createPortal(<RotateCcw size={14} />, $("restartIcon"))}
-      {createPortal(<Square size={14} />, $("stopIcon"))}
-      {pages.map((name, i) => (
-        <button
-          key={name}
-          aria-current={page === name ? "page" : undefined}
-          data-page={name}
-          title={name + " · Alt+" + (i + 1)}
-          onClick={() => go(name)}
-        >
-          {name}
-        </button>
-      ))}
+      <div className="brand">
+        <img src="scope.svg" width="24" height="24" alt="" />
+        Scope
+      </div>
+      <div id="workspaces" role="navigation" aria-label="Workspaces">
+        {pages.map((name, i) => (
+          <button
+            key={name}
+            aria-current={page === name ? "page" : undefined}
+            data-page={name}
+            title={name + " · Alt+" + (i + 1)}
+            onClick={() => go(name)}
+          >
+            {name}
+          </button>
+        ))}
+      </div>
+      <b className="spacer" />
+      <RecordingActions
+        ctx={ctx}
+        pending={pending}
+        returnToLive={session.returnToLive}
+      />
+      <Commands go={go} />
+      <div
+        hidden={!session.message}
+        id="error"
+        role="alert"
+        onClick={session.dismiss}
+      >
+        {session.message} ×
+      </div>
+      {comparison && (
+        <Comparison d={d} other={comparison} close={session.closeComparison} />
+      )}
+      {createPortal(
+        <Toolbar
+          mode={session.mode}
+          changeMode={session.changeMode}
+          ctx={ctx}
+          pending={pending}
+          disconnected={disconnected}
+        />,
+        $("toolbar"),
+      )}
+      {createPortal(
+        <>
+          <WatchList watches={watches} events={events} jump={jump} />
+          <SessionOutput d={d} jump={jump} tokens={tokens} />
+        </>,
+        $("sessionOutput"),
+      )}
+      {createPortal(<ExecutionTrace ctx={ctx} nav={nav} />, $("center"))}
+      {createPortal(
+        <Inspector ctx={ctx} go={go} watches={watches} />,
+        $("right"),
+      )}
+      {createPortal(
+        <PerformanceTimeline d={d} tokens={tokens} jump={jump} />,
+        $("performance"),
+      )}
       {createPortal(
         <>
           <div hidden={page !== "Bench"}>
-            <Bench {...props} />
+            <Bench ctx={ctx} go={go} />
           </div>
-          {Component && <Component {...props} />}
+          {Component && <Component ctx={ctx} go={go} />}
         </>,
         $("workspace"),
       )}
-    </>,
+    </>
   );
 }
-Object.assign(window, {
-  Scope: {
-    update(ctx: Context) {
-      current = ctx;
-      render();
-    },
-    go,
-  },
-});
-const dialog = $("commands") as HTMLDialogElement;
-function Palette() {
-  const commands: [string, () => void][] = [
-    ...pages.map(
-      (name) =>
-        ["Workspace · " + name, () => go(name)] as [string, () => void],
-    ),
-    ...[
-      "model",
-      "run",
-      "pause",
-      "layer",
-      "token",
-      "operation",
-      "stop",
-      "restart",
-      "open",
-      "compare",
-      "save",
-    ].map(
-      (id) =>
-        [$(id).textContent!.trim(), () => $(id).click()] as [
-          string,
-          () => void,
-        ],
-    ),
-    [
-      "Reset panel sizes",
-      () => {
-        for (const key of ["left", "right"]) {
-          localStorage.removeItem(key);
-          document.body.style.removeProperty("--" + key);
-        }
-      },
-    ],
-  ];
-  return (
-    <Command className="pad" label="Commands" loop>
-      <div className="line">
-        <Search />
-        <Command.Input autoFocus placeholder="Search commands and workspaces" />
-      </div>
-      <Command.List>
-        <Command.Empty>No matching commands</Command.Empty>
-        {commands.map(([label, run]) => (
-          <Command.Item
-            key={label}
-            value={label}
-            onSelect={() => {
-              dialog.close();
-              run();
-            }}
-          >
-            {label}
-          </Command.Item>
-        ))}
-      </Command.List>
-    </Command>
-  );
-}
-const palette = createRoot(dialog);
-function showCommands() {
-  if (document.querySelector("dialog[open]")) return;
-  dialog.showModal();
-  palette.render(<Palette />);
-}
-dialog.onclose = () => palette.render(null);
-$("palette").onclick = showCommands;
-window.addEventListener("keydown", (e) => {
-  if (document.querySelector("dialog[open]")) return;
-  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
-    e.preventDefault();
-    showCommands();
-  } else if (e.altKey && pages[+e.key - 1]) {
-    e.preventDefault();
-    go(pages[+e.key - 1]);
-  }
-});
-for (const side of ["left", "right"]) {
-  const split = $(side + "Split");
-  const size = localStorage.getItem(side);
-  if (size) document.body.style.setProperty("--" + side, size);
-  split.onpointerdown = (e) => split.setPointerCapture(e.pointerId);
-  split.onpointermove = (e) => {
-    if (!split.hasPointerCapture(e.pointerId)) return;
-    const px =
-      (side === "left"
-        ? e.clientX
-        : document.body.clientWidth - e.clientX) + "px";
-    document.body.style.setProperty("--" + side, px);
-    localStorage.setItem(side, px);
-  };
-  split.ondblclick = () => {
-    document.body.style.removeProperty("--" + side);
-    localStorage.removeItem(side);
-  };
-}
+createRoot($("header")).render(<App />);

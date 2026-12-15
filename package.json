@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "build": "tsc --noEmit && esbuild frontend/main.tsx --bundle --minify --outfile=runtime/web/workspace.js --legal-comments=eof",
-    "test": "node tests/test_ui.cjs"
+    "test:unit": "esbuild tests/frontend.test.mjs --bundle --platform=node --outfile=runtime/frontend.test.cjs && node --test runtime/frontend.test.cjs",
+    "test": "npm run test:unit && node tests/test_ui.cjs"
   },
   "dependencies": {
     "cmdk": "^1.1.1",

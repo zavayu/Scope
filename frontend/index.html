@@ -10,39 +10,8 @@
     <link rel="stylesheet" href="workspace.css" />
   </head>
   <body>
-    <header>
-      <div class="brand"><img src="scope.svg" width="24" height="24" alt="" />Scope</div>
-      <div id="workspaces" role="navigation" aria-label="Workspaces"></div>
-      <b class="spacer"></b>
-      <button id="open">Open trace</button
-      ><input hidden type="file" id="file" accept=".json" />
-      <button id="compare">Compare</button
-      ><input hidden type="file" id="other" accept=".json" />
-      <button id="save">Export</button>
-      <button id="palette" title="Commands (Ctrl+Shift+P)">Commands</button>
-    </header>
-    <nav aria-label="Debugger">
-      <button id="model">Load model</button>
-      <span id="backend"></span><i></i>
-      <div class="switch">
-        <button id="debug">Debug</button
-        ><button id="profile">Profile</button>
-      </div>
-      <i></i>
-      <button class="primary" id="run" title="Run or continue (F5)">
-        <span id="runIcon"></span><span id="runLabel">Run</span>
-      </button>
-      <button id="pause"><span id="pauseIcon"></span>Pause</button>
-      <button id="layer" title="F11">Step layer</button>
-      <button id="token" title="F10">Step token</button>
-      <button id="operation">Step op</button>
-      <i></i>
-      <button id="restart"><span id="restartIcon"></span>Restart</button>
-      <button id="stop"><span id="stopIcon"></span>Stop</button>
-      <b class="spacer"></b>
-      <span id="modehint"></span><span id="state">Connecting</span>
-    </nav>
-    <div hidden id="error" role="alert"></div>
+    <header id="header"></header>
+    <nav id="toolbar" aria-label="Debugger"></nav>
     <main>
       <aside>
         <h2>Session</h2>
@@ -170,96 +139,15 @@ The capital of France is</textarea
               aria-label="Lens token"
           /></label>
         </div>
-        <div id="watches" class="pad separated" hidden>
-          <div class="line">
-            <strong>Watches</strong><small>Latest block samples</small>
-          </div>
-          <div id="watchList"></div>
-        </div>
-        <div class="pad separated">
-          <div class="line">
-            <strong>Input tokens</strong><small id="count"></small>
-          </div>
-          <div id="pieces" class="pieces muted">Tokenized when you run</div>
-        </div>
-        <div class="pad separated">
-          <div class="line">
-            <strong>Output</strong><small id="total"></small>
-          </div>
-          <pre id="output"></pre>
-          <div id="generated" class="pieces"></div>
-        </div>
+        <div id="sessionOutput"></div>
       </aside>
       <div class="split" id="leftSplit"></div>
-      <section class="center">
-        <h2>
-          Execution trace <small id="session"></small><b class="spacer"></b
-          ><button id="follow">Follow</button>
-        </h2>
-        <div class="row headings">
-          <span>Event</span><span>Position</span><span>Active</span
-          ><span>Duration</span>
-        </div>
-        <div id="tree"></div>
-      </section>
+      <section class="center" id="center"></section>
       <div class="split" id="rightSplit"></div>
-      <section class="right">
-        <h2>
-          Inspector <b class="spacer"></b><small id="selection"></small>
-        </h2>
-        <div id="inspector"></div>
-      </section>
+      <section class="right" id="right"></section>
       <div id="workspace" hidden></div>
     </main>
-    <footer>
-      <details open>
-        <summary>
-          Performance
-          <span id="legend"
-            ><em>Prefill</em><em>Decode</em><em>Sampling</em><em>Lens</em></span
-          ><b class="spacer"></b><small id="times"></small>
-        </summary>
-        <div id="metrics"></div>
-        <div id="timeline"></div>
-      </details>
-    </footer>
-    <dialog id="picker">
-      <h2>
-        Local model<b class="spacer"></b
-        ><button id="close" aria-label="Close">✕</button>
-      </h2>
-      <div class="pad">
-        <p>Choose a dense Qwen2 or Qwen2.5 GGUF file.</p>
-        <label for="path">Model path</label>
-        <div class="line">
-          <input
-            id="path"
-            list="files"
-            placeholder="C:\Models\model.gguf"
-          /><datalist id="files"></datalist
-          ><button id="browse">Browse</button>
-        </div>
-        <label for="device">Compute backend</label
-        ><select id="device">
-          <option>CPU</option>
-          <option>Vulkan</option>
-        </select>
-        <div id="metadata"></div>
-        <div class="line">
-          <button id="unload">Unload</button
-          ><button class="primary" id="load">Load model</button>
-        </div>
-      </div>
-    </dialog>
-    <dialog id="comparison">
-      <h2>
-        Run comparison<b class="spacer"></b
-        ><button id="dismiss" aria-label="Close">✕</button>
-      </h2>
-      <div class="pad" id="diff"></div>
-    </dialog>
-    <dialog id="commands" aria-label="Commands"></dialog>
+    <footer id="performance"></footer>
     <script src="workspace.js"></script>
-    <script src="ui.js"></script>
   </body>
 </html>
