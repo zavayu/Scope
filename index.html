@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Scope • Local LLM Debugger</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <svg
+          width="28"
+          height="28"
+          viewBox="0 0 28 28"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2.4"
+        >
+          <path
+            d="M10 3H4v7m14-7h6v7M4 18v7h6m8 0h6v-7M1 14h8l3-6 4 12 3-6h8"
+          /></svg
+        >Scope
+      </div>
+      <span class="sub">LLM Debugger</span><i></i>
+      <button id="model" data-icon="box">Load model</button
+      ><span id="backend"></span> <b class="spacer"></b
+      ><span id="state">Connecting</span><i></i>
+      <button id="open" data-icon="folder">Open trace</button
+      ><input hidden type="file" id="file" accept=".json" />
+      <button id="compare" data-icon="layers">Compare</button
+      ><input hidden type="file" id="other" accept=".json" />
+      <button id="save" data-icon="save">Export</button>
+    </header>
+    <nav>
+      <div class="switch">
+        <button id="debug" data-icon="bug">Debug</button
+        ><button id="profile" data-icon="pulse">Profile</button>
+      </div>
+      <i></i
+      ><button
+        class="primary"
+        id="run"
+        data-icon="play"
+        title="Run or continue (F5)"
+      >
+        Run
+      </button>
+      <button id="pause" data-icon="pause">Pause</button
+      ><button id="layer" data-icon="layers">Step layer</button
+      ><button id="token" data-icon="step" title="F10">Step token</button>
+      <i></i><button id="restart" data-icon="restart">Restart</button
+      ><button id="stop" data-icon="stop">Stop</button> <b class="spacer"></b
+      ><span id="modehint"></span>
+    </nav>
+    <div hidden id="error" role="alert"></div>
+    <main>
+      <aside>
+        <h2 data-icon="tune">Session</h2>
+        <div class="pad">
+          <div class="line">
+            <strong>Prompt</strong
+            ><select id="chat">
+              <option value="">Raw</option>
+              <option value="1">Chat template</option>
+            </select>
+          </div>
+          <textarea id="prompt" spellcheck="false">
+The capital of France is</textarea
+          >
+          <div class="line">
+            <strong>Generation</strong><small id="strategy">Greedy</small>
+          </div>
+          <div class="fields">
+            <label
+              >Temperature<input
+                id="temp"
+                type="number"
+                step=".1"
+                value="0"
+                min="0"
+                max="5"
+            /></label>
+            <label
+              >Top K<input id="k" type="number" value="40" min="0" max="1000"
+            /></label>
+            <label
+              >Top P<input
+                id="p"
+                type="number"
+                value="0.95"
+                min=".001"
+                max="1"
+                step=".05"
+            /></label>
+            <label
+              >Seed<input id="seed" type="number" value="42" min="0"
+            /></label>
+            <label
+              >Context<input
+                id="context"
+                type="number"
+                value="1024"
+                min="128"
+                max="4096"
+            /></label>
+            <label
+              >Max tokens<input
+                id="limit"
+                type="number"
+                value="32"
+                min="1"
+                max="128"
+            /></label>
+          </div>
+          <details id="breaks">
+            <summary>Breakpoints</summary>
+            <div class="fields">
+              <label
+                >Layer (0+)<input
+                  id="bpLayer"
+                  placeholder="Off"
+                  type="number"
+                  min="0" /></label
+              ><label
+                >Token (1+)<input
+                  id="bpToken"
+                  type="number"
+                  placeholder="Off"
+                  min="1"
+              /></label>
+            </div>
+          </details>
+          <label class="check"
+            ><input type="checkbox" id="first" checked />Pause at first
+            layer</label
+          >
+        </div>
+        <div class="pad separated">
+          <div class="line">
+            <strong>Input tokens</strong><small id="count"></small>
+          </div>
+          <div id="pieces" class="pieces muted">Tokenized when you run</div>
+        </div>
+        <div class="pad separated">
+          <div class="line">
+            <strong>Output</strong><small id="total"></small>
+          </div>
+          <pre id="output"></pre>
+          <div id="generated" class="pieces"></div>
+        </div>
+      </aside>
+      <section class="center">
+        <h2 data-icon="tree">
+          Execution trace <small id="session"></small><b class="spacer"></b
+          ><button id="follow" data-icon="target">Follow</button>
+        </h2>
+        <div class="row headings">
+          <span>Event</span><span>Position</span><span>Active</span
+          ><span>Duration</span>
+        </div>
+        <div id="tree"></div>
+      </section>
+      <section class="right">
+        <h2 data-icon="inspect">
+          Inspector <b class="spacer"></b><small id="selection"></small>
+        </h2>
+        <div id="inspector"></div>
+      </section>
+    </main>
+    <footer>
+      <h2 data-icon="pulse">
+        Performance
+        <span id="legend"><em>Prefill</em><em>Decode</em><em>Sampling</em></span
+        ><b class="spacer"></b><small id="times"></small>
+      </h2>
+      <div id="metrics"></div>
+      <div id="timeline"></div>
+    </footer>
+    <dialog id="picker">
+      <h2 data-icon="box">
+        Local model<b class="spacer"></b
+        ><button id="close" aria-label="Close">✕</button>
+      </h2>
+      <div class="pad">
+        <p>Choose a dense Qwen2 or Qwen2.5 GGUF file.</p>
+        <label>Model path</label>
+        <div class="line">
+          <input
+            id="path"
+            list="files"
+            placeholder="C:\Models\model.gguf"
+          /><datalist id="files"></datalist
+          ><button id="browse" data-icon="folder">Browse</button>
+        </div>
+        <label>Compute backend</label
+        ><select id="device">
+          <option>CPU</option>
+          <option>Vulkan</option>
+        </select>
+        <div id="metadata"></div>
+        <div class="line">
+          <button id="unload">Unload</button
+          ><button class="primary" id="load">Load model</button>
+        </div>
+      </div>
+    </dialog>
+    <dialog id="comparison">
+      <h2 data-icon="layers">
+        Run comparison<b class="spacer"></b
+        ><button id="dismiss" aria-label="Close">✕</button>
+      </h2>
+      <div class="pad" id="diff"></div>
+    </dialog>
+    <script src="ui.js"></script>
+  </body>
+</html>
