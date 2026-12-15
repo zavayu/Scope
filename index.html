@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Scope • Local LLM Debugger</title>
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="workspace.css" />
   </head>
   <body>
     <header>
@@ -22,7 +23,7 @@
           /></svg
         >Scope
       </div>
-      <span class="sub">LLM Debugger</span><i></i>
+      <span class="sub">Inference debugger</span><i></i>
       <button id="model" data-icon="box">Load model</button
       ><span id="backend"></span> <b class="spacer"></b
       ><span id="state">Connecting</span><i></i>
@@ -31,6 +32,7 @@
       <button id="compare" data-icon="layers">Compare</button
       ><input hidden type="file" id="other" accept=".json" />
       <button id="save" data-icon="save">Export</button>
+      <button id="palette" title="Commands (Ctrl+Shift+P)">⌘</button>
     </header>
     <nav>
       <div class="switch">
@@ -49,12 +51,14 @@
       <button id="pause" data-icon="pause">Pause</button
       ><button id="layer" data-icon="layers">Step layer</button
       ><button id="token" data-icon="step" title="F10">Step token</button>
-      <i></i><button id="restart" data-icon="restart">Restart</button
+      <button id="operation" data-icon="tree">Step op</button><i></i
+      ><button id="restart" data-icon="restart">Restart</button
       ><button id="stop" data-icon="stop">Stop</button> <b class="spacer"></b
       ><span id="modehint"></span>
     </nav>
     <div hidden id="error" role="alert"></div>
     <main>
+      <div id="rail"></div>
       <aside>
         <h2 data-icon="tune">Session</h2>
         <div class="pad">
@@ -129,12 +133,57 @@ The capital of France is</textarea
                   placeholder="Off"
                   min="1"
               /></label>
+              <label title="Break above raw entropy in bits"
+                >Entropy &gt;<input
+                  id="entropy"
+                  type="number"
+                  min="0"
+                  placeholder="bits"
+                  step=".1"
+              /></label>
+              <label title="Sampled token raw probability"
+                >Raw P &lt;<input
+                  id="prob"
+                  type="number"
+                  min="0"
+                  max="1"
+                  placeholder="0–1"
+                  step=".01"
+              /></label>
+              <label title="Sample L2 norm"
+                >Norm &gt;<input
+                  id="norm"
+                  type="number"
+                  min="0"
+                  placeholder="L2"
+              /></label>
+              <label title="Capture intermediate operations for this block"
+                >Ops layer<input
+                  id="opLayer"
+                  type="number"
+                  min="0"
+                  placeholder="Off"
+              /></label>
             </div>
+            <label class="check"
+              ><input type="checkbox" id="opBreak" />Pause at captured
+              operations</label
+            >
           </details>
           <label class="check"
             ><input type="checkbox" id="first" checked />Pause at first
             layer</label
           >
+          <label class="check"
+            ><input type="checkbox" id="capture" checked />Logit lens at token
+            <input
+              type="number"
+              id="lens"
+              min="1"
+              max="128"
+              value="1"
+              aria-label="Lens token"
+          /></label>
         </div>
         <div class="pad separated">
           <div class="line">
@@ -150,6 +199,7 @@ The capital of France is</textarea
           <div id="generated" class="pieces"></div>
         </div>
       </aside>
+      <div class="split" id="leftSplit"></div>
       <section class="center">
         <h2 data-icon="tree">
           Execution trace <small id="session"></small><b class="spacer"></b
@@ -161,17 +211,20 @@ The capital of France is</textarea
         </div>
         <div id="tree"></div>
       </section>
+      <div class="split" id="rightSplit"></div>
       <section class="right">
         <h2 data-icon="inspect">
           Inspector <b class="spacer"></b><small id="selection"></small>
         </h2>
         <div id="inspector"></div>
       </section>
+      <div id="workspace" hidden></div>
     </main>
     <footer>
       <h2 data-icon="pulse">
         Performance
-        <span id="legend"><em>Prefill</em><em>Decode</em><em>Sampling</em></span
+        <span id="legend"
+          ><em>Prefill</em><em>Decode</em><em>Sampling</em><em>Lens</em></span
         ><b class="spacer"></b><small id="times"></small>
       </h2>
       <div id="metrics"></div>
@@ -212,6 +265,8 @@ The capital of France is</textarea
       </h2>
       <div class="pad" id="diff"></div>
     </dialog>
+    <dialog id="commands"></dialog>
+    <script src="workspace.js"></script>
     <script src="ui.js"></script>
   </body>
 </html>

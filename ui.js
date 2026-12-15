@@ -52,7 +52,7 @@ let d = {},
   mode = "Debug",
   folded = new Set(),
   busy = false,
-  polling = false,
+  stream,
   pending = false,
   disconnected = false,
   liveDraft = null,
@@ -68,6 +68,18 @@ function settings() {
   let s = {
     mode,
     prompt: $("prompt").value,
+    opLayer:
+      mode === "Debug" && $("opLayer").value !== ""
+        ? +$("opLayer").value
+        : null,
+    opBreak: $("opBreak").checked,
+    lens: mode === "Debug" && $("capture").checked ? +$("lens").value : null,
+    ...Object.fromEntries(
+      ["entropy", "prob", "norm"].map((k) => [
+        k,
+        $(k).value === "" ? null : +$(k).value,
+      ]),
+    ),
     chat: !!$("chat").value,
     first: $("first").checked,
     layer:
@@ -88,15 +100,34 @@ function populate(s) {
   mode = s.mode;
   $("bpLayer").value = s.layer ?? "";
   $("bpToken").value = s.token ?? "";
-  $("breaks").open = s.layer != null || s.token != null;
+  $("opLayer").value = s.opLayer ?? "";
+  $("opBreak").checked = !!s.opBreak;
+  if (mode === "Debug") {
+    $("capture").checked = s.lens != null;
+    $("lens").value = s.lens ?? 1;
+  }
+  for (const k of ["entropy", "prob", "norm"]) $(k).value = s[k] ?? "";
+  $("breaks").open = [
+    s.layer,
+    s.token,
+    s.norm,
+    s.entropy,
+    s.prob,
+    s.opLayer,
+  ].some((x) => x != null);
 }
 function controls() {
   const paused = d.state === "paused",
     debug = mode === "Debug";
   busy =
-    ["running", "paused", "stopping", "loading", "unloading"].includes(
-      d.state,
-    ) && !offline;
+    [
+      "starting",
+      "running",
+      "paused",
+      "stopping",
+      "loading",
+      "unloading",
+    ].includes(d.state) && !offline;
   const lock = busy || offline || pending;
   $("state").textContent = offline ? "Offline · " + d.state : d.state;
   $("state").className = offline ? "offline" : d.state;
@@ -114,7 +145,19 @@ function controls() {
   $("compare").disabled = busy || !events.some((x) => x.kind === "token");
   $("run").innerHTML = icon("play") + (paused && !offline ? "Continue" : "Run");
   $("run").disabled = offline || pending || !d.model || (busy && !paused);
-  $("restart").disabled = lock || !d.settings;
+  $("restart").disabled = lock || !d.settings || !d.model;
+  $("opLayer").disabled = $("opBreak").disabled = lock || !debug;
+  $("operation").disabled =
+    !paused ||
+    !debug ||
+    pending ||
+    offline ||
+    disconnected ||
+    d.settings?.opLayer == null;
+  $("operation").title =
+    d.settings?.opLayer == null
+      ? "Set Ops layer under Breakpoints before running"
+      : "Advance to the next captured operation";
   $("pause").disabled = pending || offline || d.state !== "running";
   $("stop").disabled = pending || offline || !(paused || d.state === "running");
   $("layer").disabled = pending || offline || !paused || !debug;
@@ -133,13 +176,20 @@ function controls() {
     "bpToken",
   ])
     $(id).disabled = lock;
+  $("entropy").disabled = $("prob").disabled = lock;
+  $("norm").disabled =
+    $("capture").disabled =
+    $("lens").disabled =
+      lock || !debug;
   $("first").disabled = $("bpLayer").disabled = lock || !debug;
   $("debug").classList.toggle("on", debug);
   $("profile").classList.toggle("on", !debug);
   $("modehint").textContent = offline
     ? "Read-only snapshot"
     : debug
-      ? "Layer capture adds overhead"
+      ? d.state === "paused"
+        ? "Paused · " + (d.reason || "boundary")
+        : "Layer capture adds overhead"
       : "Token boundaries only";
   $("strategy").textContent = +$("temp").value ? "Seeded" : "Greedy";
   $("follow").classList.toggle("on", follow);
@@ -165,12 +215,16 @@ for (const id of ["debug", "profile"])
     controls();
   };
 async function send(cmd, extra = {}) {
-  if (pending || offline || disconnected) return;
+  if (pending || offline || disconnected) return false;
   pending = true;
   $("error").hidden = true;
   controls();
   try {
-    if (["run", "restart", "token", "layer", "continue"].includes(cmd)) {
+    if (
+      ["run", "restart", "token", "layer", "operation", "continue"].includes(
+        cmd,
+      )
+    ) {
       follow = true;
       folded.clear();
     }
@@ -185,8 +239,7 @@ async function send(cmd, extra = {}) {
       if (v.path) $("path").value = v.path;
       return;
     }
-    if (polling) await polling;
-    await poll();
+    return true;
   } catch (err) {
     warn(err.message);
   } finally {
@@ -235,7 +288,7 @@ $("run").onclick = () =>
   d.state === "paused"
     ? send("continue")
     : send("run", { settings: settings() });
-for (const cmd of ["pause", "layer", "token", "stop", "restart"])
+for (const cmd of ["pause", "layer", "operation", "token", "stop", "restart"])
   $(cmd).onclick = () => send(cmd);
 document.onkeydown = (e) => {
   const id = { F5: "run", F10: "token", F11: "layer" }[e.key];
@@ -334,6 +387,14 @@ function inspect(e) {
         "Raw probability": fmt(e.token.prob * 100, 4) + "%",
         Position: e.pos,
         Sampling: fmt(e.ms) + " ms",
+        Entropy: fmt(e.entropy, 3) + " bits",
+        "Post-filter P": fmt(e.token.post * 100, 3) + "%",
+        Selection: e.forced
+          ? "Forced prefix"
+          : d.settings.temp
+            ? "Seeded"
+            : "Greedy",
+        "Candidates kept": e.kept ?? "—",
       }) + "</div>";
     html +=
       '<div class="pad separated"><div class="line"><strong>Top candidates</strong><small>Raw softmax</small></div><div class="cand title"><span>Piece</span><span>ID</span><span>Logit</span><span>Prob.</span></div>';
@@ -353,6 +414,10 @@ function inspect(e) {
         fmt(t.prob * 100) +
         "%</span></div>";
     html +=
+      '<div class="actions"><button id="showTokens">Inspect sampling</button>' +
+      (e.lens ? '<button id="showLens">Logit lens</button>' : "") +
+      "</div>";
+    html +=
       "<p>Before temperature, top-k and top-p filtering. Green marks the sampled token.</p></div>";
   } else {
     html +=
@@ -369,6 +434,9 @@ function inspect(e) {
       "</p></div>";
   }
   panel.innerHTML = html;
+  if ($("showTokens"))
+    $("showTokens").onclick = () => window.Scope.go("Tokens");
+  if ($("showLens")) $("showLens").onclick = () => window.Scope.go("Lens");
 }
 function trace() {
   let current = events.at(-1);
@@ -379,7 +447,10 @@ function trace() {
   if (follow) selected = current?.id || 0;
   const e = events[selected - 1];
   $("session").textContent = d.settings
-    ? d.id.slice(0, 8) + " · " + d.settings.mode
+    ? d.id.slice(0, 8) +
+      " · " +
+      d.settings.mode +
+      (d.settings.prefix?.length ? " · replay" : "")
     : "";
   $("follow").classList.toggle("on", follow);
   if (!current) {
@@ -449,20 +520,31 @@ function trace() {
     if (!closed)
       for (const y of items) {
         const label =
-          y.kind === "layer"
-            ? icon("layers") +
-              "Layer " +
-              esc(y.layer) +
-              " <small>" +
-              esc(y.tensor.name) +
-              "</small>"
-            : icon("step") +
-              "Sample " +
-              piece(y.token) +
-              " <small>#" +
-              esc(y.token.id) +
-              "</small>";
-        html += row(y, label, y.kind === "layer" ? "layer" : "token", y.ms);
+          y.kind === "operation"
+            ? icon("tree") + esc(y.tensor.name)
+            : y.kind === "layer"
+              ? icon("layers") +
+                "Layer " +
+                esc(y.layer) +
+                " <small>" +
+                esc(y.tensor.name) +
+                "</small>"
+              : icon("step") +
+                (y.forced ? "Forced " : "Sample ") +
+                piece(y.token) +
+                " <small>#" +
+                esc(y.token.id) +
+                "</small>";
+        html += row(
+          y,
+          label,
+          y.kind === "operation"
+            ? "operation"
+            : y.kind === "layer"
+              ? "layer"
+              : "token",
+          y.ms,
+        );
       }
   }
   $("tree").innerHTML = html;
@@ -472,6 +554,7 @@ function trace() {
 function select(id, scroll) {
   follow = false;
   selected = id;
+  refreshWorkspace();
   if (scroll) folded.clear();
   trace();
   if (scroll)
@@ -495,7 +578,12 @@ $("follow").onclick = () => {
 };
 for (const id of ["generated", "timeline"])
   $(id).onclick = (e) => {
-    if (e.target.dataset.id) select(+e.target.dataset.id, true);
+    if (e.target.dataset.id) {
+      window.Scope.go(
+        e.target.classList.contains("projection") ? "Lens" : "Trace",
+      );
+      select(+e.target.dataset.id, true);
+    }
   };
 function profile(tokens) {
   const phases = events.filter((x) => x.kind === "evaluated");
@@ -515,7 +603,7 @@ function profile(tokens) {
     ["Decode", rate(true), "tok/s"],
     ["Last interval", last?.at - prev?.at, "ms"],
     ["Generated", tokens.length, "tok"],
-    ["Process RAM", d.memory.rss / 1048576, "MiB"],
+    ["Worker RAM", d.memory.rss ? d.memory.rss / 1048576 : null, "MiB"],
     [
       "GPU 0 · total used",
       d.memory.vram ? d.memory.vram / 1048576 : null,
@@ -545,6 +633,17 @@ function profile(tokens) {
     if (!["evaluated", "token"].includes(x.kind)) continue;
     let key = x.kind === "token" ? "token" : x.step ? "decode" : "prefill";
     const begin = Number(x.begin ?? x.at - x.ms);
+    if (Number.isFinite(x.projectionBegin) && Number.isFinite(x.projectionMs))
+      html +=
+        '<div class="bar projection" data-id="' +
+        +x.id +
+        '" title="Logit lens · ' +
+        fmt(x.projectionMs) +
+        ' ms" style="left:' +
+        (100 * x.projectionBegin) / end +
+        "%;width:" +
+        (100 * x.projectionMs) / end +
+        '%"></div>';
     html +=
       '<div class="bar ' +
       key +
@@ -604,53 +703,84 @@ function render(changed) {
     trace();
   }
   profile(tokens);
+  refreshWorkspace();
 }
-function poll() {
-  if (offline) return;
-  if (!polling)
-    polling = readState().finally(() => {
-      polling = false;
-    });
-  return polling;
+function refreshWorkspace() {
+  window.Scope.update({
+    d,
+    events,
+    offline,
+    busy,
+    selected,
+    settings,
+    send,
+    select,
+    warn,
+    openRecording,
+    compareRuns,
+  });
 }
-async function readState() {
-  try {
-    const res = await fetch(
-      "/state?id=" + (d.id || "") + "&offset=" + events.length,
-      { signal: AbortSignal.timeout(5000) },
-    );
-    if (!res.ok) throw Error("Server unavailable");
-    const v = await res.json();
+function connect() {
+  stream?.close();
+  stream = new EventSource("/events");
+  stream.onerror = () => {
+    disconnected = true;
+    controls();
+  };
+  stream.onmessage = ({ data }) => {
     if (offline) return;
+    const v = JSON.parse(data);
+    disconnected = false;
     const fresh = v.id !== d.id;
-    if (fresh || v.offset !== events.length) {
-      events = [];
+    if (fresh) {
       follow = true;
       folded.clear();
       populate(liveDraft?.id === v.id ? liveDraft.form : v.settings);
       liveDraft = null;
     }
-    const changed =
-      disconnected || fresh || v.events.length || v.state !== d.state;
-    disconnected = false;
-    if (v.error && v.error !== d.error) warn(v.error);
-    events.push(...v.events);
-    if (!v.input) v.input = d.input;
-    v.files = v.files || d.files;
-    d = v;
-    if (changed || busy) render(changed);
-  } catch (err) {
-    if (!offline) {
-      disconnected = true;
-      controls();
+    if (v.offset === 0) events = [];
+    else if (v.offset !== events.length || fresh) {
+      connect();
+      return;
     }
-  }
+    if (v.error && v.error !== d.error) warn(v.error);
+    if (v.offset) {
+      v.input = d.input;
+      v.model = v.lostModel ? null : d.model;
+    }
+    v.files = v.files || d.files;
+    events.push(...v.events);
+    d = v;
+    render(true);
+  };
+}
+function openRecording(v) {
+  if (!offline) liveDraft = { id: d.id, form: settings() };
+  stream?.close();
+  offline = true;
+  d = v;
+  events = d.events;
+  follow = true;
+  folded.clear();
+  populate(d.settings);
+  render(true);
 }
 $("save").onclick = () => {
   const url = URL.createObjectURL(
-    new Blob([JSON.stringify({ ...d, events, files: undefined, offset: 0 })], {
-      type: "application/json",
-    }),
+    new Blob(
+      [
+        JSON.stringify({
+          ...d,
+          model: d.model || d.lostModel,
+          events,
+          files: undefined,
+          offset: 0,
+        }),
+      ],
+      {
+        type: "application/json",
+      },
+    ),
   );
   const link = document.createElement("a");
   link.href = url;
@@ -666,7 +796,7 @@ $("open").onclick = () => {
   offline = false;
   events = [];
   d = {};
-  poll();
+  connect();
 };
 async function readTrace(f) {
   if (!f || f.size > 64 * 1024 * 1024) throw Error("Trace too large");
@@ -695,7 +825,11 @@ async function readTrace(f) {
     if (["prefill", "decode"].includes(x.kind)) {
       phase = true;
       evaluated = false;
-    } else if (phase && !evaluated && x.kind === "layer") {
+    } else if (
+      phase &&
+      !evaluated &&
+      (x.kind === "layer" || x.kind === "operation")
+    ) {
       const a = x.tensor;
       if (
         !Array.isArray(a?.values) ||
@@ -725,34 +859,43 @@ $("file").onchange = async () => {
   if (!f) return;
   try {
     const v = await readTrace(f);
-    liveDraft = { id: d.id, form: settings() };
-    offline = true;
-    d = v;
-    events = d.events;
-    follow = true;
-    folded.clear();
-    populate(d.settings);
-    render(true);
+    openRecording(v);
   } catch {
     warn("Invalid or unsupported trace");
     if (offline) $("open").click();
   }
   $("file").value = "";
 };
-poll();
-setInterval(() => {
-  if (busy && d.state !== "paused") poll();
-}, 85);
-setInterval(poll, 700);
+const persisted = localStorage.getItem("scope-form");
+if (persisted) {
+  try {
+    populate({ ...JSON.parse(persisted), prompt: $("prompt").value });
+  } catch {}
+}
+function persist() {
+  if (offline || busy) return;
+  const { prompt, ...form } = settings();
+  localStorage.setItem("scope-form", JSON.stringify(form));
+}
+document.querySelector("aside").addEventListener("change", persist);
+for (const id of ["profile", "debug"]) $(id).addEventListener("click", persist);
+connect();
 $("compare").onclick = () => $("other").click();
 $("dismiss").onclick = () => $("comparison").close();
 $("other").onchange = async () => {
   try {
     const f = $("other").files[0];
-    const other = await readTrace(f);
+    compareRuns(await readTrace(f));
+  } catch {
+    warn("Choose a version 1 trace containing sampled tokens");
+  }
+  $("other").value = "";
+};
+function compareRuns(other) {
+  try {
     const a = events.filter((x) => x.kind === "token"),
       b = other.events.filter((x) => x.kind === "token");
-    if (!b.length) throw Error();
+    if (!a.length || !b.length) throw Error();
     const row = (label, l, r, diff = false) =>
       '<div class="compareRow ' +
       (diff ? "mismatch" : "") +
@@ -786,6 +929,9 @@ $("other").onchange = async () => {
         (t, i) =>
           t.id === other.input[i].id && t.piece === other.input[i].piece,
       );
+    if (a.some((t) => t.forced) || b.some((t) => t.forced))
+      html +=
+        "<p>Forced prefixes follow recorded IDs. Compare raw probabilities to see how the models scored those tokens.</p>";
     if (!same)
       html +=
         '<p class="bad">Input tokens differ. Output positions may have different contexts.</p>';
@@ -807,6 +953,49 @@ $("other").onchange = async () => {
       if (diff && !first) first = i + 1;
       rows += row("Token " + (i + 1), describe(a[i]), describe(b[i]), diff);
     }
+    if (
+      same &&
+      d.model.width === other.model.width &&
+      d.model.layers === other.model.layers
+    ) {
+      const key = (e) => [e.step, e.pos, e.last, e.layer].join("/");
+      const ref = new Map(
+        other.events
+          .filter((e) => e.kind === "layer")
+          .map((e) => [key(e), e.tensor.values]),
+      );
+      let total = 0,
+        n = 0,
+        min = Infinity,
+        at = "";
+      for (const e of events) {
+        if (e.kind !== "layer" || (first && e.step >= first)) continue;
+        const l = e.tensor.values,
+          r = ref.get(key(e));
+        if (!r || l.length !== r.length || l.includes(null) || r.includes(null))
+          continue;
+        const den = Math.hypot(...l) * Math.hypot(...r);
+        if (!den) continue;
+        const cos = l.reduce((s, v, i) => s + v * r[i], 0) / den;
+        total += cos;
+        n++;
+        if (cos < min) {
+          min = cos;
+          at = "step " + e.step + " · layer " + e.layer;
+        }
+      }
+      if (n)
+        html +=
+          "<p>Activation sample cosine over " +
+          n +
+          " aligned blocks before context divergence · mean " +
+          fmt(total / n, 5) +
+          " · minimum " +
+          fmt(min, 5) +
+          " at " +
+          esc(at) +
+          "</p>";
+    }
     $("diff").innerHTML =
       html +
       "<p>" +
@@ -820,4 +1009,4 @@ $("other").onchange = async () => {
     warn("Choose a version 1 trace containing sampled tokens");
   }
   $("other").value = "";
-};
+}

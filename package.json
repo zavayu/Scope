@@ -1,0 +1,20 @@
+{
+  "name": "scope-workspace",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit && esbuild frontend/main.tsx --bundle --minify --outfile=runtime/web/workspace.js --legal-comments=eof",
+    "test": "node test_ui.cjs"
+  },
+  "dependencies": {
+    "react": "19.2.4",
+    "react-dom": "19.2.4",
+    "lucide-react": "0.577.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.3",
+    "typescript": "5.9.3",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "playwright-core": "1.56.1"
+  }
+}

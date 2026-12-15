@@ -1,9 +1,9 @@
-const { chromium } = require("./runtime/node_modules/playwright-core");
+const { chromium } = require("playwright-core");
 const assert = require("node:assert/strict");
 (async () => {
   const server = require("node:child_process").spawn(
-    "python",
-    ["app.py", "--server", "--test"],
+    "dist/scope.exe",
+    ["--server", "--test"],
     { windowsHide: true, stdio: ["ignore", "pipe", "inherit"] },
   );
   process.on("exit", () => server.kill());
@@ -27,10 +27,9 @@ const assert = require("node:assert/strict");
     });
     const click = (id) => page.click("#" + id);
     const state = (s) => page.waitForSelector("#state." + s);
-    await page.goto("http://127.0.0.1:8766");
-    await page.waitForFunction(
-      () => document.querySelector("#state").textContent !== "Connecting",
-    );
+    await page.goto("http://127.0.0.1:8771");
+    await state("idle");
+    const tab = (name) => page.click('[data-page="' + name + '"]');
     if (await page.isEnabled("#stop")) {
       await click("stop");
       await state("cancelled");
@@ -59,13 +58,37 @@ const assert = require("node:assert/strict");
     await page.click('[data-id="8"].row');
     await page.screenshot({ path: "runtime/scope.png" });
     await page.click("#generated .chip");
+    await page.locator("aside").evaluate((el) => (el.scrollTop = 0));
     await page.screenshot({ path: "runtime/token.png" });
+    await tab("Lens");
+    await page.waitForSelector(".curve");
+    assert.equal(await page.locator("#workspace tbody tr").count(), 24);
+    await page.screenshot({ path: "runtime/lens.png" });
+    await tab("Model");
+    await page.fill("#workspace input[type=search]", "blk.0.");
+    assert.equal(await page.locator("#workspace tbody tr").count(), 12);
+    await tab("Performance");
+    await page.waitForSelector(".columns");
+    await tab("History");
+    await click("record");
+    await page.waitForSelector(".record");
+    await tab("Tokens");
+    await page.fill("#workspace input[type=number]", "1");
+    await page.waitForFunction(() => {
+      const value = parseFloat(
+        document.querySelector("#workspace td.violet")?.textContent,
+      );
+      return value > 0 && value < 100;
+    });
+    await page.screenshot({ path: "runtime/tokens.png" });
+    await tab("Trace");
     const done = page.waitForEvent("download");
     await click("save");
     const file = await (await done).path();
     await page.setInputFiles("#other", file);
     await page.waitForSelector("#comparison[open]");
     assert.match(await page.textContent("#diff"), /All recorded outputs match/);
+    assert.match(await page.textContent("#diff"), /mean 1.00000/);
     await click("dismiss");
     await page.fill("#prompt", "Unsaved draft");
     await page.setInputFiles("#file", {
@@ -81,14 +104,6 @@ const assert = require("node:assert/strict");
     assert.ok(await page.isDisabled("#run"));
     assert.equal(await page.inputValue("#prompt"), "The capital of France is");
     await click("open");
-    await state("completed");
-    assert.equal(await page.inputValue("#prompt"), "Unsaved draft");
-    await page.route("**/state?*", (route) =>
-      route.fulfill({ status: 503, body: "down" }),
-    );
-    await page.waitForSelector("#state:text-is('Disconnected')");
-    assert.ok(await page.isDisabled("#run"));
-    await page.unroute("**/state?*");
     await state("completed");
     assert.equal(await page.inputValue("#prompt"), "Unsaved draft");
     await click("restart");
@@ -114,6 +129,35 @@ const assert = require("node:assert/strict");
     await click("run");
     await state("completed");
     assert.equal(await page.textContent("#output"), " Paris");
+    await tab("History");
+    await page.getByText("Replay IDs", { exact: true }).first().click();
+    await page.waitForSelector(".row.token:has-text('Forced')");
+    await state("completed");
+    assert.equal(await page.locator(".row.token").count(), 16);
+    await tab("Tokens");
+    await page.locator(".sequence button").first().click();
+    await page.locator("#workspace tbody button").nth(1).click();
+    await page.getByText("Run branch", { exact: true }).click();
+    await page.waitForSelector(
+      '.row.token:has-text("Forced"):not(:has-text("Paris"))',
+    );
+    await state("completed");
+    assert.notEqual((await page.textContent("#output")).slice(0, 6), " Paris");
+    await page.check("#first");
+    await page.locator("#breaks summary").click();
+    await page.fill("#opLayer", "1");
+    await click("run");
+    await state("paused");
+    await click("operation");
+    await page.waitForSelector(".operation.selected");
+    await click("stop");
+    await state("cancelled");
+    await click("profile");
+    await page.fill("#limit", "4");
+    await tab("Bench");
+    await click("benchmark");
+    await page.waitForSelector('#workspace small:text-is("Complete")');
+    assert.equal(await page.locator("#workspace tbody tr").count(), 3);
     await click("model");
     await click("unload");
     await state("idle");
