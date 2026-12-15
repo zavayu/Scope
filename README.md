@@ -30,13 +30,25 @@
 
 ## Quick start
 
-Scope runs on **Windows x64** with a CPU or Vulkan-capable GPU. It supports dense **Qwen2 and Qwen2.5** GGUF files with the `qwen2` architecture. Model weights are separate from the application.
+Scope runs on **Windows x64** with a CPU or Vulkan-capable GPU. Open a trusted, autoregressive text GGUF compatible with the bundled llama.cpp b8157 runtime. For split models, select the first shard and keep all parts together. Model weights are separate from the application.
 
 1. Extract the entire portable ZIP and launch `Scope\scope.exe`. If you cloned the repository, [build from source](#build-from-source) first.
 2. Choose **Load model** → **Browse** and select a trusted GGUF. For the example below, use [Qwen2.5-0.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf).
 3. Select **CPU** and click **Load model**. Scope reads the weights to fingerprint the file, so loading can take a moment.
 
 The portable app requires Microsoft Edge WebView2 and the x64 Visual C++ runtime. Vulkan also requires the Vulkan build and a compatible driver. You can run the desktop app without Python or Node.js. The portable development build is unsigned.
+
+## Model support
+
+The **Session** header shows the architecture and debugging level. **Model** lists the operations actually found on your backend. Scope probes a temporary context on load. To bypass that step, enable **Token debugging only** in the model picker.
+
+| Level | Available tools | Tested on CPU and Vulkan |
+| --- | --- | --- |
+| **Universal** | Generation, token stepping, probability and entropy breaks, sampling previews, branching, history, weights and benchmarks | Mamba 130M |
+| **Standard** | Universal tools plus layer stepping, activation samples, watches, norm breakpoints and detected operations | Gemma 3 270M IT, three-shard Stories 15M |
+| **Deep** | Standard tools plus the logit lens. Compatible graphs also expose individual attention heads and residual edits | Qwen2.5 0.5B, Qwen3 0.6B, SmolLM2 135M, GPT-2 and Pythia 70M |
+
+These levels describe the loaded file and backend. Other quantizations or graph layouts may expose different features. Unknown decoder families can qualify for Standard automatically. Scope does not run encoder-only models, encoder-decoder pipelines, vision projectors or diffusion models. Chat formatting depends on a compatible template. Try **Raw** if chat formatting fails.
 
 ## Follow a prediction
 
@@ -51,6 +63,14 @@ Reproduce the screenshot with a five-token prompt and a single captured predicti
 
 > [!NOTE]
 > The logit lens estimates what each intermediate state would predict if passed through the model’s final normalization and output projection. A change in rank alone cannot establish which operation caused the answer. Scores can vary across backends.
+
+### Inspect attention and change a residual
+
+On a compatible Deep model, open **Debug → Breakpoints** and set **Ops layer** to `1` and **Head** to `1`. Leave **Scale** blank. Run to completion, then select the layer row marked **head 1**. The inspector shows how that head distributes attention from the final prompt token across input positions.
+
+Save the baseline. Set **Scale** to `0` and run again. This zeros the selected block’s entire final prompt row before downstream computation. Compare the first token’s raw scores across runs. Keep **Head** identical in both runs because capturing attention disables flash attention and can change scores. Clear **Scale** to return to the original computation. Model weights are unchanged.
+
+![GPT-2 attention by input position and the zeroed activation row](./assets/attention.png)
 
 ### Keyboard shortcuts
 
@@ -92,7 +112,7 @@ python tools/build.py --only worker
 python tools/build.py --only host --release
 ```
 
-Run the checks after building with the demo weights. The UI suite uses Edge. Leave port `8771` free for tests.
+Run the checks after building with the demo weights. The UI suite uses Edge. Leave port `8771` free for tests. For the optional cross-family matrix, run `python tools/test_models.py` first. It downloads about 1.1 GB into `models` and verifies each file. Missing optional models are skipped. Refer to the source repositories in the script for the respective weight licenses.
 
 ```bat
 python -m unittest discover -s tests -v

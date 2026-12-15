@@ -156,6 +156,7 @@ def package(variant):
         for f in [
             Path("README.md"),
             Path("assets/scope.png"),
+            Path("assets/attention.png"),
             Path("examples/bench.json"),
             Path("docs/ARCHITECTURE.md"),
             Path("sdk/python/scope_trace.py"),
