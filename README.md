@@ -1,37 +1,125 @@
-# Scope · Local LLM debugger
+<h1 align="center">Scope</h1>
 
-Scope runs a GGUF locally and lets you step through generation, inspect intermediate predictions, change a sampling decision and compare the resulting runs.
+<p align="center">
+  <strong>A local inference debugger for GGUF models</strong><br>
+  Step through transformer layers, inspect next-token predictions, and branch from any sampled token.
+</p>
 
-![Scope showing intermediate predictions for a real generation](scope.png)
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#follow-a-prediction">Guided example</a> ·
+  <a href="#build-from-source">Build from source</a> ·
+  <a href="#python-tools">Python tools</a> ·
+  <a href="./ARCHITECTURE.md">Architecture</a>
+</p>
 
-## Launch on Windows x64
+![Scope’s Lens workspace showing the rank of “Paris” across 24 layers of Qwen2.5, with generation settings and a timing breakdown](./scope.png)
 
-Extract the complete portable ZIP and open `Scope/scope.exe`. Keep the worker, DLLs and web assets together. The desktop runtime uses Microsoft Edge WebView2 and the x64 Visual C++ runtime. Choose CPU first. Vulkan needs a working Vulkan driver and the Vulkan build. Python and Node are optional for users of the packaged app.
+*When does “Paris” become the leading prediction? In this CPU run, it first ranks #1 at layer 21. By the final layer, the projected probability matches the model’s raw probability of 45.40%.*
 
-Bring a trusted dense Qwen2 or Qwen2.5 GGUF with architecture `qwen2`. Weights are excluded from the archive. The tested model is [Qwen2.5-0.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf).
+## What you can investigate
 
-## First investigation
+| Question | Where to look |
+| --- | --- |
+| Which layer changed the prediction? | **Lens** plots probability, rank, and entropy for a selected output position. Select a row to inspect the corresponding block. |
+| Where did an activation become unusual? | **Trace** lets you watch layer norms, break on nonfinite values, and step through selected operations. |
+| What if the model chose a different token? | **Tokens** previews sampling filters and lets you generate a new continuation from an alternative candidate. |
+| Did a different quantization change the scores? | **History** and **Compare** let you replay compatible token sequences and compare raw probabilities. |
+| Where did the time go? | **Performance** separates prefill, decode, sampling, and lens overhead. **Bench** runs repeated trials across CPU and Vulkan. |
+| What’s in the GGUF? | **Model** lists weight tensors and estimates KV cache memory. |
 
-1. Choose **Load model**, browse to the GGUF and select CPU. The initial load reads the file to fingerprint it.
-2. Select **Debug**, **Raw**, temperature 0 and the prompt `The capital of France is`. Enable **Logit lens at token** 1. Run with F5.
-3. At the first pause, use F11 to advance a layer and F10 to finish a token. Select a layer to inspect the activation summary. Set a watch or break on a norm, nonfinite value, entropy or token probability. For operation stepping, select a block before starting.
-4. Inspect probability, rank and entropy across blocks. On the demo, the first greedy piece is ` Paris`. Click an earlier point to inspect the corresponding step. Intermediate predictions are estimates. The final projection is a useful consistency check.
-5. Finish the run. In the sampling explorer, adjust the filters to preview alternatives, then branch from a candidate. The branch re-evaluates the prompt and forces the prefix through your choice. Later tokens are generated anew.
-6. Record a run in history or **Export** JSON. Open a saved trace without a loaded model, compare two runs or reload compatible weights to replay. For quantization comparisons, force the same tokens and compare their raw scores.
+## Quick start
 
-Ctrl+Shift+P opens commands. Alt+1 through Alt+7 switch workspaces. Drag panel dividers to adjust the layout.
+Scope runs on **Windows x64** with a CPU or Vulkan-capable GPU. It supports dense **Qwen2 and Qwen2.5** GGUF files with the `qwen2` architecture. Model weights are separate from the application.
 
-## Measure performance
+1. Extract the entire portable ZIP and launch `Scope\scope.exe`. If you cloned the repository, [build from source](#build-from-source) first.
+2. Choose **Load model** → **Browse** and select a trusted GGUF. For the example below, use [Qwen2.5-0.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf).
+3. Select **CPU** and click **Load model**. Scope reads the weights to fingerprint the file, so loading can take a moment.
 
-Use **Profile** for timing. Debug capture synchronizes device work and the lens adds a projection pass. Compare the same prompt, context and output length with temperature 0. Check emitted IDs alongside median results. Device memory includes other applications. Evaluation throughput excludes sampling and display time.
+The portable app requires Microsoft Edge WebView2 and the x64 Visual C++ runtime. Vulkan also requires the Vulkan build and a compatible driver. You can run the desktop app without Python or Node.js. The portable development build is unsigned.
 
-## Optional Python tools
+## Follow a prediction
 
-With Python 3.11+ run these from the project or extracted Scope directory. For benchmarks edit `examples/bench.json` to point to your weights relative to that file and remove Vulkan on CPU-only systems.
+Reproduce the screenshot with a five-token prompt and a single captured prediction.
 
-```text
+1. In **Debug**, select **Raw** and enter `The capital of France is` without a trailing space.
+2. Set **Temperature** to `0`, **Context** to `1024`, and **Max tokens** to `16`. Enable **Pause at first layer** and **Logit lens at token** `1`.
+3. Press <kbd>F5</kbd> to run. At the first pause, press <kbd>F11</kbd> to advance one layer, then <kbd>F10</kbd> to finish the first token.
+4. Open **Lens** → **Rank**. Find the first layer where ` Paris` reaches rank 1. Switch to **Probability** to see how much of the distribution it holds.
+5. Resume to finish the run. Choose **View sampling**, preview a different candidate, and branch. Scope replays the prefix through your choice and generates the rest afresh.
+6. Save the run in **History** or **Export** a JSON trace. You can reopen a trace without loading weights. Replay requires a compatible vocabulary and matching prompt token IDs.
+
+> [!NOTE]
+> The logit lens estimates what each intermediate state would predict if passed through the model’s final normalization and output projection. A change in rank alone cannot establish which operation caused the answer. Scores can vary across backends.
+
+### Keyboard shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Run or resume | <kbd>F5</kbd> |
+| Step one token | <kbd>F10</kbd> |
+| Step one layer | <kbd>F11</kbd> |
+| Switch workspaces | <kbd>Alt</kbd> + <kbd>1</kbd> through <kbd>7</kbd> |
+| Open the command palette | <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>P</kbd> |
+
+## Build from source
+
+Install Python 3.11+, `curl.exe`, Node.js with npm, stable Rust for MSVC, and Visual Studio 2022 C++ Build Tools with the Windows SDK. Run these commands from the repository root.
+
+```bat
+python build.py --release --demo --package
+dist\scope.exe
+```
+
+The first build needs network access. The build verifies the downloaded llama.cpp binaries and headers. The default build supports CPU and Vulkan.
+
+| Output | Location |
+| --- | --- |
+| Desktop app and native worker | `dist\` |
+| Demo weights downloaded with `--demo` | `models\qwen.gguf` |
+| Portable archive created with `--package` | `release\` |
+
+For a CPU-only build, add `--cpu-only` in a clean checkout. Close Scope before replacing binaries.
+
+<details>
+<summary><strong>Incremental builds and tests</strong></summary>
+
+Rebuild just the component you changed.
+
+```bat
+python build.py --only ui
+python build.py --only worker
+python build.py --only host --release
+```
+
+Run the checks after building with the demo weights. The UI suite uses Edge. Leave port `8771` free for tests.
+
+```bat
+python -m unittest -v test_worker test_host
+node test_ui.cjs
+cargo clippy --locked --release --no-deps
+python check_release.py
+```
+
+The release check extracts the default Vulkan ZIP into a temporary directory, runs CPU inference, and reads the trace with the packaged Python tools. For a different archive, pass its path to `check_release.py`.
+
+The optional Python reference implementation has a separate test suite.
+
+```bat
+python install.py --demo
+python -m unittest -v test_engine
+```
+
+</details>
+
+## Python tools
+
+Use Python 3.11+ from the repository root or extracted `Scope` directory. The analysis tools use only the standard library.
+
+### Inspect an exported trace
+
+```bat
 python scope_trace.py inspect trace.json
-python scope_trace.py bench examples/bench.json
 ```
 
 ```python
@@ -39,33 +127,29 @@ from scope_trace import Trace
 
 run = Trace.open("trace.json")
 print(run.summary())
-print(run.layers(1))  # Final prefill batch for the first prediction
+
+for block in run.layers(1):
+    print(block["layer"])  # Blocks contributing to the first prediction
 ```
 
-## Build and test from source
+### Benchmark a model
 
-Use x64 Windows, Python 3.11+, curl.exe, Node with npm, stable Rust for MSVC and Visual Studio 2022 C++ build tools with the Windows SDK. Run from the repository root. First build needs network access.
+Edit [examples/bench.json](./examples/bench.json) to point to your GGUF. Model paths are relative to the configuration file. Remove `Vulkan` from the backends list on CPU-only systems.
 
-```text
-python build.py --release --demo --package
-dist\scope.exe
+```bat
+python scope_trace.py bench examples/bench.json
 ```
 
-The build downloads verified llama.cpp binaries and headers. The optional demo goes to `models/qwen.gguf`. Outputs land in `dist` and `release`. For a CPU-only deployment build with `--cpu-only` in a clean checkout. For iteration use `python build.py --only ui`, `--only worker` or `--only host --release`. Close the app before replacing binaries.
+For interactive timing, select **Profile**. Debug capture synchronizes device work, and the lens adds a projection pass. Keep the prompt, context, and output length fixed. Use temperature zero and check token IDs alongside median timings. Decode throughput excludes sampling and display time. GPU memory reflects device-wide usage.
 
-```text
-python -m unittest -v test_worker test_host
-node test_ui.cjs
-cargo clippy --locked --release --no-deps
-```
+## Local data and limits
 
-Tests target the demo model. The UI suite uses Edge. Leave port 8771 free. The optional legacy Python reference can be installed with `python install.py --demo` and checked with `python -m unittest -v test_engine`. The compatibility launcher `python app.py` starts the desktop build.
+> [!IMPORTANT]
+> History and exported traces can include prompts, generated text, file paths, and activation samples. Review recordings before sharing them. Branching can save the parent run to local history.
 
-## Data and limits
+- **Storage** — Scope stores unencrypted recordings in `%LOCALAPPDATA%\Scope\history.sqlite`. Exports contain summaries and samples. Full logits for sampling previews stay in the active worker’s memory.
+- **Local access** — The desktop host listens on `127.0.0.1:8770` without authentication. Other local clients can access it. Use trusted models and recordings on a trusted machine.
+- **Capture limits** — Context spans 128–4096 tokens. Generation supports 1–128 positions including any end token. Leave room for the output. Operation stepping covers selected graph boundaries.
+- **Recovery** — If the inference worker crashes, reload the model after it restarts. Try CPU if Vulkan fails. For browser diagnostics, launch `dist\scope.exe --server` and open [localhost](http://127.0.0.1:8770).
 
-- Recordings in `%LOCALAPPDATA%\Scope\history.sqlite` and exports can contain prompts, paths, generated text and activation samples. Review before sharing. Branching can save the parent. Storage is local and unencrypted.
-- The desktop host listens on loopback port 8770. Use on a trusted machine. Local clients can access the service. Use trusted weights and recordings only.
-- Context is 128–4096 tokens with 1–128 generated positions, including any end token. Leave space for the output. Operation stepping covers selected graph boundaries. Exports contain summaries and samples. Full logits for interactive previews are held temporarily in memory.
-- If inference crashes, reload the model after the worker restarts. Try CPU if Vulkan fails. For browser diagnostics launch `dist\scope.exe --server` and visit `http://127.0.0.1:8770`.
-
-See [architecture and measurement details](ARCHITECTURE.md) and the packaged third-party notices. This is an unsigned portable development build.
+See the [architecture guide](./ARCHITECTURE.md) for the Rust desktop host, C++ inference worker, trace format, and measurement methodology.
