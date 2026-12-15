@@ -75,7 +75,7 @@ class Worker(unittest.TestCase):
             flush=True,
         )
         self.assertEqual(last["top"]["id"], first["token"]["id"])
-        self.assertAlmostEqual(last["prob"], first["token"]["prob"], delta=0.025)
+        self.assertAlmostEqual(last["prob"], first["token"]["prob"], delta=0.001)
         self.send("continue")
         self.until("completed")
         self.assertEqual([t["token"]["id"] for t in tokens()], expected)
@@ -89,6 +89,16 @@ class Worker(unittest.TestCase):
         self.assertEqual(tokens()[0]["token"]["id"], top[1]["id"])
         self.send("stop")
         self.until("cancelled")
+        self.events.clear()
+        self.send("run", settings={**standard, "mode": "Debug", "opLayer": 1})
+        self.until("paused")
+        for name in ("attn_norm", "ffn_inp", "ffn_norm", "ffn_out"):
+            self.send("operation")
+            self.until("paused")
+            self.assertEqual(self.events[-1]["tensor"]["name"], name + "-1")
+        self.send("continue")
+        self.until("completed")
+        self.assertEqual([t["token"]["id"] for t in tokens()], expected)
 
     def test_cpu(self):
         self.exercise("CPU")

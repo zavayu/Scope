@@ -1,5 +1,9 @@
 #pragma once
+#include <windows.h>
+
 #include <atomic>
+#include <bcrypt.h>
+#pragma comment(lib, "bcrypt.lib")
 #include <condition_variable>
 #include <filesystem>
 #include <fstream>
@@ -12,7 +16,7 @@
 #include <psapi.h>
 #include <random>
 #include <thread>
-#include <windows.h>
+
 using namespace std;
 using J = nlohmann::json;
 namespace fs = std::filesystem;
@@ -24,6 +28,40 @@ double ms(Time::time_point t) {
 void require(bool ok, string message) {
   if (!ok)
     throw runtime_error(message);
+}
+struct Digest {
+  BCRYPT_HASH_HANDLE handle = nullptr;
+  Digest() {
+    require(BCryptCreateHash(BCRYPT_SHA256_ALG_HANDLE, &handle, nullptr, 0,
+                             nullptr, 0, 0) == 0,
+            "Cannot initialize SHA-256");
+  }
+  ~Digest() { BCryptDestroyHash(handle); }
+  void add(const void *bytes, size_t count) {
+    require(BCryptHashData(handle, (PUCHAR)bytes, ULONG(count), 0) == 0,
+            "Digest update failed");
+  }
+  string finish() {
+    UCHAR bytes[32];
+    require(BCryptFinishHash(handle, bytes, sizeof bytes, 0) == 0,
+            "Cannot calculate digest");
+    string hash;
+    for (auto b : bytes) {
+      const char *digits = "0123456789abcdef";
+      hash += digits[b >> 4];
+      hash += digits[b & 15];
+    }
+    return hash;
+  }
+};
+string fingerprint(const fs::path &p) {
+  Digest digest;
+  ifstream src(p, ios::binary);
+  vector<char> block(1 << 20);
+  while (src.read(block.data(), block.size()) || src.gcount())
+    digest.add(block.data(), src.gcount());
+  require(src.eof() && !src.bad(), "Unable to fingerprint model");
+  return digest.finish();
 }
 ggml_backend_dev_t gpu = nullptr;
 J memory() {
@@ -96,10 +134,20 @@ struct Model {
     layers = llama_model_n_layer(h);
     vocab = llama_model_get_vocab(h);
     count = llama_vocab_n_tokens(vocab);
+    Digest vocabHash;
+    for (int id = 0; id < count; id++) {
+      auto raw = piece(id);
+      uint32_t length = raw.size();
+      vocabHash.add(&length, sizeof length);
+      if (length)
+        vocabHash.add(raw.data(), length);
+    }
     char desc[512] = {};
     llama_model_desc(h, desc, sizeof desc);
     auto name = p.filename().u8string();
     info = {{"path", path},
+            {"sha256", fingerprint(p)},
+            {"vocabHash", vocabHash.finish()},
             {"file", string(name.begin(), name.end())},
             {"name", field("general.name")},
             {"size", fs::file_size(p)},

@@ -14,7 +14,8 @@ struct Session {
   double waiting = 0, last = 0;
   int seq = 0, seen = 0, step = 0, pos = 0, end = 0;
   string error, output, goal;
-  bool projected = false, collect = false;
+  bool collect = false;
+  vector<string> operations;
   Vec rows;
   mutex gate;
   condition_variable cv;
@@ -42,8 +43,8 @@ struct Session {
       stopped = true;
     else if (cmd == "pause" && !paused)
       goal = "pause";
-    else if (paused &&
-             (cmd == "continue" || cmd == "token" || cmd == "layer")) {
+    else if (paused && (cmd == "continue" || cmd == "token" || cmd == "layer" ||
+                        cmd == "operation")) {
       goal = cmd;
       paused = false;
     }
@@ -66,10 +67,10 @@ struct Session {
       frame["output"] = output;
     }
     sendFrame(move(frame));
-    if (final || (kind != "layer" && kind != "token"))
+    if (final || (kind != "layer" && kind != "token" && kind != "operation"))
       return;
     unique_lock lock(gate);
-    if (!stopped && (goal == "pause" || goal == kind ||
+    if (!stopped && ((goal == "pause" && kind != "operation") || goal == kind ||
                      (goal == "continue" && !hit.empty()))) {
       paused = true;
       update("paused", {{"reason", goal == "continue" ? hit : goal}});
@@ -85,7 +86,9 @@ struct Session {
     if (self.stopped || !self.error.empty())
       return !ask;
     if (ask)
-      return strncmp(t->name, "l_out-", 6) == 0;
+      return strncmp(t->name, "l_out-", 6) == 0 ||
+             find(self.operations.begin(), self.operations.end(), t->name) !=
+                 self.operations.end();
     try {
       self.capture(t);
     } catch (const exception &ex) {
@@ -95,15 +98,16 @@ struct Session {
   }
   void capture(ggml_tensor *t) {
     double duration = active() - last;
-    int index = stoi(t->name + 6);
-    require(index == seen++ && t->type == GGML_TYPE_F32 &&
+    bool block = strncmp(t->name, "l_out-", 6) == 0;
+    int index = stoi(strrchr(t->name, '-') + 1);
+    require((!block || index == seen++) && t->type == GGML_TYPE_F32 &&
                 ggml_is_contiguous(t) && t->ne[0] == m.width,
             "Unexpected transformer boundary");
     int n = min(128, m.width);
-    Vec row(collect ? m.width : n);
+    Vec row(collect && block ? m.width : n);
     ggml_backend_tensor_get(t, row.data(), ggml_nbytes(t) - m.width * 4,
                             row.size() * 4);
-    if (collect)
+    if (collect && block)
       rows.insert(rows.end(), row.begin(), row.end());
     row.resize(n);
     J a = {{"name", t->name},
@@ -130,11 +134,33 @@ struct Session {
                                        : "";
     if (s["norm"].is_number() && a["norm"].is_number() && a["norm"] > s["norm"])
       why = "Activation norm";
-    event("layer", {{"layer", index}, {"tensor", move(a)}, {"ms", duration}},
-          why);
-    last = active();
+    if (!block)
+      why = s["opBreak"] == true ? "Operation breakpoint" : "";
+    event(block ? "layer" : "operation",
+          {{"layer", index}, {"tensor", move(a)}, {"ms", duration}}, why);
+    if (block)
+      last = active();
   }
   void run() {
+    for (auto [key, lo, hi] :
+         vector<tuple<string, double, double>>{{"seed", 0, 4294967295.},
+                                               {"k", 0, 1000},
+                                               {"temp", 0, 5},
+                                               {"p", .001, 1},
+                                               {"norm", 0, 1e30},
+                                               {"prob", 0, 1},
+                                               {"entropy", 0, 64}}) {
+      if (!s.contains(key))
+        continue;
+      auto v = s[key];
+      if (v.is_null() && (key == "norm" || key == "prob" || key == "entropy"))
+        continue;
+      require(v.is_number() && v >= lo && v <= hi &&
+                  ((key != "k" && key != "seed") || v.is_number_integer()),
+              "Invalid " + key + " setting");
+    }
+    require(s["context"].is_number_integer() && s["limit"].is_number_integer(),
+            "Use whole numbers for context and output length");
     int length = s.at("context"), limit = s.at("limit");
     bool debug = s["mode"] == "Debug";
     require(debug || s["mode"] == "Profile", "Invalid mode");
@@ -144,13 +170,21 @@ struct Session {
             "Context 128–4096, output 1–128");
     for (auto [key, lo, hi] :
          vector<tuple<string, int, int>>{{"layer", 0, m.layers - 1},
+                                         {"opLayer", 0, m.layers - 1},
                                          {"token", 1, limit},
                                          {"lens", 1, limit}}) {
       auto v = s[key];
       require(v.is_null() || (v.is_number_integer() && v >= lo && v <= hi),
               "Invalid " + key + " position");
     }
+    if (debug && s["opLayer"].is_number_integer()) {
+      for (string name : {"attn_norm", "ffn_inp", "ffn_norm", "ffn_out"})
+        operations.push_back(name + "-" + to_string(s["opLayer"].get<int>()));
+    }
     auto ids = m.tokenize(s.at("prompt"), s.value("chat", false));
+    if (s.contains("expectedInput"))
+      require(s["expectedInput"] == ids,
+              "Input IDs differ from the recorded session. Replay cancelled.");
     require(ids.size() + limit <= length,
             "Input and output exceed the context window");
     auto forced = s.value("prefix", vector<int>{});
@@ -203,6 +237,7 @@ struct Session {
           cache.emplace_back(x, x + m.count);
         if (collect && !stopped) {
           double t = active();
+          e["projectionBegin"] = t;
           auto matrix = project(m, rows);
           J lens = J::array();
           for (int j = 0; j < m.layers && !stopped; j++) {

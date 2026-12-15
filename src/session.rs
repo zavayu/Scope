@@ -68,6 +68,9 @@ impl Session {
         self.revision += 1;
     }
     fn dispatch(&mut self, mut cmd: J) -> Result<bool> {
+        if self.pipe.is_none() {
+            return Err("Worker unavailable. Wait for recovery before reloading.".into());
+        }
         let state = self.state["state"].as_str().unwrap_or_default();
         if cmd["id"] != self.state["id"] {
             return Err("Session changed. Try again.".into());
@@ -110,8 +113,13 @@ impl Session {
             "stop" if matches!(state, "paused" | "running") => {
                 self.state["state"] = json!("stopping")
             }
-            "continue" | "token" | "layer" if state == "paused" => {
-                if action == "layer" && self.state["settings"]["mode"] != "Debug" {
+            "continue" | "token" | "layer" | "operation" if state == "paused" => {
+                if action == "operation" && !self.state["settings"]["opLayer"].is_number() {
+                    return Err("Choose a block for operation capture".into());
+                }
+                if matches!(action.as_str(), "layer" | "operation")
+                    && self.state["settings"]["mode"] != "Debug"
+                {
                     return Err("Use Debug to step layers".into());
                 }
                 self.state["state"] = json!("running");
