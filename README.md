@@ -1,55 +1,71 @@
 # Scope · Local LLM debugger
 
-Scope is a Windows x64 debugger for dense Qwen2 and Qwen2.5 GGUF models. It runs inference locally with llama.cpp on CPU or Vulkan. It opens a desktop-sized Edge app window backed by a loopback server. There is no installer, account, hosted inference, remote font, or build service.
+Scope runs a GGUF locally and lets you step through generation, inspect intermediate predictions, change a sampling decision and compare the resulting runs.
 
-![Recorded Qwen2.5 inference with a selected CPU block output](scope.png)
+![Scope showing intermediate predictions for a real generation](scope.png)
 
-## Launch
+## Launch on Windows x64
 
-From a terminal in the repository, use 64-bit CPython 3.11+ with pip and Tk. Tested with CPython 3.14.0. Install the Microsoft Visual C++ x64 runtime if your machine lacks the DLLs required by the llama.cpp build. Vulkan needs a working GPU driver.
+Extract the complete portable ZIP and open `Scope/scope.exe`. Keep the worker, DLLs and web assets together. The desktop runtime uses Microsoft Edge WebView2 and the x64 Visual C++ runtime. Choose CPU first. Vulkan needs a working Vulkan driver and the Vulkan build. Python and Node are optional for users of the packaged app.
 
-```console
-python install.py --demo
-python app.py
+Bring a trusted dense Qwen2 or Qwen2.5 GGUF with architecture `qwen2`. Weights are excluded from the archive. The tested model is [Qwen2.5-0.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/main/qwen2.5-0.5b-instruct-q4_k_m.gguf).
+
+## First investigation
+
+1. Choose **Load model**, browse to the GGUF and select CPU. The initial load reads the file to fingerprint it.
+2. Select **Debug**, **Raw**, temperature 0 and the prompt `The capital of France is`. Enable **Logit lens at token** 1. Run with F5.
+3. At the first pause, use F11 to advance a layer and F10 to finish a token. Select a layer to inspect the activation summary. Set a watch or break on a norm, nonfinite value, entropy or token probability. For operation stepping, select a block before starting.
+4. Inspect probability, rank and entropy across blocks. On the demo, the first greedy piece is ` Paris`. Click an earlier point to inspect the corresponding step. Intermediate predictions are estimates. The final projection is a useful consistency check.
+5. Finish the run. In the sampling explorer, adjust the filters to preview alternatives, then branch from a candidate. The branch re-evaluates the prompt and forces the prefix through your choice. Later tokens are generated anew.
+6. Record a run in history or **Export** JSON. Open a saved trace without a loaded model, compare two runs or reload compatible weights to replay. For quantization comparisons, force the same tokens and compare their raw scores.
+
+Ctrl+Shift+P opens commands. Alt+1 through Alt+7 switch workspaces. Drag panel dividers to adjust the layout.
+
+## Measure performance
+
+Use **Profile** for timing. Debug capture synchronizes device work and the lens adds a projection pass. Compare the same prompt, context and output length with temperature 0. Check emitted IDs alongside median results. Device memory includes other applications. Evaluation throughput excludes sampling and display time.
+
+## Optional Python tools
+
+With Python 3.11+ run these from the project or extracted Scope directory. For benchmarks edit `examples/bench.json` to point to your weights relative to that file and remove Vulkan on CPU-only systems.
+
+```text
+python scope_trace.py inspect trace.json
+python scope_trace.py bench examples/bench.json
 ```
 
-The Python installer downloads the pinned Windows [llama.cpp b8157 release](https://github.com/ggml-org/llama.cpp/releases/tag/b8157), NumPy 2.4.2 and psutil 7.2.2 into the ignored `runtime` directory. The optional `--demo` switch downloads the [Qwen2.5 0.5B Instruct Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) to `models/qwen.gguf` (491,400,032 bytes). Setup checks SHA-256 for the archive and demo weights. Weights are excluded from Git. Omit `--demo` to supply your own trusted model. No network is needed after setup.
+```python
+from scope_trace import Trace
 
-The standard build supports both backends. CPU is the initial selection. For CPU only, run `python install.py --cpu-only --demo`. If dependencies are damaged, run `python install.py --repair` and restart the server. Setup tests imports, array conversion, linear algebra, sampling and telemetry in a separate process before switching `runtime/active.txt`. Existing servers keep their original files. Older runtime folders are retained to avoid modifying loaded DLLs.
+run = Trace.open("trace.json")
+print(run.summary())
+print(run.layers(1))  # Final prefill batch for the first prediction
+```
 
-Use `python app.py --server` to open [the local UI](http://127.0.0.1:8765) yourself. Closing the window leaves the server and any session alive. Press Ctrl+C in the launching terminal to shut down and free the model. Use one local client at a time. Other clients on the machine can access the same session. Keep the server on loopback and use trusted GGUF files and traces.
+## Build and test from source
 
-## First session
+Use x64 Windows, Python 3.11+, curl.exe, Node with npm, stable Rust for MSVC and Visual Studio 2022 C++ build tools with the Windows SDK. Run from the repository root. First build needs network access.
 
-1. Click **Load model**. Choose the suggested demo path or browse, select CPU or Vulkan, then load. Click the model name again for GGUF metadata, device, thread count and unload. The demo's upstream metadata reports 630,167,424 parameters and llama.cpp describes the model as “qwen2 1B Q4_K - Medium” despite its 0.5B product name.
-2. Choose **Profile**, keep Raw, temperature 0 and “The capital of France is”, then **Run**. Click any generated chip to see the selected token, ID, logit and eight leading raw probabilities. Spaces are marked with · and newlines with ↵. Hover input chips for IDs. Chat template uses the embedded template through llama.cpp with one user message and an assistant generation prefix.
-3. Export the run if you want to retain it. Select **Debug**, enable **Pause at first layer**, then **Run**. **Restart** repeats the previous run with its original settings. Use Run to apply edits.
-4. Step layer (F11) to the next observed block, then Step token (F10) to the next sample. Continue (F5) runs until another breakpoint, pause, stop, EOG or the token limit. F5 starts a run when idle. The final sample completes the session even when stepping. Stop releases a paused worker immediately and waits for the current native evaluation to finish before disposing of the context.
-5. Set breakpoints before running. Layer numbers start at zero and repeat in each evaluation. Output token numbers start at one. Debug also breaks on non-finite values in the observed sample. Explicit stepping goes to its requested kind of boundary, ignoring intervening breakpoints. Profile supports token breaks and token stepping only.
-6. Select earlier events to inspect recorded snapshots. **Follow** returns to the execution position. Selecting a timeline segment jumps to its phase or sample. Export stores a complete version 1 JSON snapshot including prompt, local file path, settings, output and captured values. Treat it as private. Open trace reads it locally in a read-only view. Compare accepts a second export and aligns by generated ordinal, highlighting differences in IDs or pieces and warning when inputs differ. It shows chosen-token probabilities, active timing and process memory. Cross-tokenizer alignment is approximate.
+```text
+python build.py --release --demo --package
+dist\scope.exe
+```
 
-## Tests
+The build downloads verified llama.cpp binaries and headers. The optional demo goes to `models/qwen.gguf`. Outputs land in `dist` and `release`. For a CPU-only deployment build with `--cpu-only` in a clean checkout. For iteration use `python build.py --only ui`, `--only worker` or `--only host --release`. Close the app before replacing binaries.
 
-With the demo installed, run the following from the project root. Node and Edge are only required for the UI test.
-
-```console
-python -m unittest -v
-npm install --prefix runtime --no-audit --no-fund playwright-core@1.56.1
+```text
+python -m unittest -v test_worker test_host
 node test_ui.cjs
+cargo clippy --locked --release --no-deps
 ```
 
-The UI test starts a private test instance on port 8766, uses headless Edge at 1440×900 and writes `runtime/scope.png`. The native tests skip Vulkan if Vulkan0 is unavailable. The test prompt and assertions target the demo GGUF.
+Tests target the demo model. The UI suite uses Edge. Leave port 8771 free. The optional legacy Python reference can be installed with `python install.py --demo` and checked with `python -m unittest -v test_engine`. The compatibility launcher `python app.py` starts the desktop build.
 
-### Recorded results
+## Data and limits
 
-- Windows x64, CPU and AMD Radeon RX 9070 XT via Vulkan0. CPU and Vulkan both returned IDs `12095 13 1084 374 279 7772 3283 304` in Profile and Debug for the first eight greedy samples (“ Paris. It is the largest city in”). Both produced 24 distinct block boundaries per evaluation. Numerical activation values differed slightly across devices.
-- Tests exercised real model load, missing-path errors, raw and chat tokenization, two prefill batches, a seeded nonzero-temperature restart, layer and token steps, pause accounting, layer and token breakpoints, capture limits, cancellation, fresh session IDs and unload. A separate clean CPU-only setup passed CPU and missing-file tests with the same weights.
-- Edge passed the load, debug, inspect, token, continue, export, self-comparison, offline reopen, restart, cancel, profile pause, disabled layer control and unload flow. Regression checks include invalid import, draft preservation, failed model replacement and recovery after an intentional HTTP 503. Native file-dialog interaction, a second quantization, other GPUs including the RX 7800 XT, and other Windows releases were not verified.
+- Recordings in `%LOCALAPPDATA%\Scope\history.sqlite` and exports can contain prompts, paths, generated text and activation samples. Review before sharing. Branching can save the parent. Storage is local and unencrypted.
+- The desktop host listens on loopback port 8770. Use on a trusted machine. Local clients can access the service. Use trusted weights and recordings only.
+- Context is 128–4096 tokens with 1–128 generated positions, including any end token. Leave space for the output. Operation stepping covers selected graph boundaries. Exports contain summaries and samples. Full logits for interactive previews are held temporarily in memory.
+- If inference crashes, reload the model after the worker restarts. Try CPU if Vulkan fails. For browser diagnostics launch `dist\scope.exe --server` and visit `http://127.0.0.1:8770`.
 
-## Limits
-
-- Dense `qwen2` only. The demo is the validated model. Other architectures are rejected after native loading. Template support depends on the pinned llama.cpp implementation. Individual byte fragments may show replacement characters in chips. The output stream decodes UTF-8 incrementally.
-- One active session, up to 4096 context tokens and 128 generated samples including EOG. The prompt and output allowance must fit. The request body must fit 64 KiB. A new run replaces in-memory history. Export before switching. Loading a replacement keeps the old model resident until successful. Unload first if memory is tight. There is no rewind, activation editing, logit lens, full attention capture, arbitrary operation stepping or training.
-- Profile removes graph callbacks. Sampling, CPU-side probability calculations, memory queries and UI transport still cost time. Debug forces synchronization and readback. Avoid comparing its speed directly to Profile. VRAM is a device-wide estimate for Vulkan0 when available. It can include unrelated programs.
-- The native worker runs in a thread in the server process. Malformed models or fatal native errors can terminate the app. A model load cannot be interrupted. Stop is cooperative and may wait for a prefill batch. There is no automatic retry on CPU after a Vulkan allocation failure. Select CPU explicitly.
-- Use the pinned binary. The ctypes layouts are ABI-specific. See [architecture and trace semantics](ARCHITECTURE.md) before changing versions.
+See [architecture and measurement details](ARCHITECTURE.md) and the packaged third-party notices. This is an unsigned portable development build.
