@@ -1,0 +1,8 @@
+{
+  "models": ["../models/qwen.gguf"],
+  "backends": ["CPU", "Vulkan"],
+  "prompts": ["The capital of France is"],
+  "settings": {"limit": 16, "temp": 0, "context": 1024},
+  "warmup": 1,
+  "repeat": 3
+}

@@ -100,6 +100,15 @@ def install(variant, repair):
     pending.replace(ACTIVE)
 
 
+def demo():
+    (ROOT / "models").mkdir(exist_ok=True)
+    verified(
+        DEMO,
+        ROOT / "models/qwen.gguf",
+        "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+    )
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -116,12 +125,10 @@ def main():
     (ROOT / "models").mkdir(exist_ok=True)
     install("cpu" if args.cpu_only else "vulkan", args.repair)
     if args.demo:
-        verified(
-            DEMO,
-            ROOT / "models/qwen.gguf",
-            "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
-        )
-    print("Runtime verified. Start or restart Scope with python app.py")
+        demo()
+    print(
+        "Python reference engine verified. Use python build.py --release for the desktop app."
+    )
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 import argparse, hashlib, json, os, re, shutil, subprocess, zipfile
 from pathlib import Path
-from install import RUNTIME, ROOT, ARCHIVES, verified
+from install import RUNTIME, ROOT, ARCHIVES, verified, demo
 
 os.chdir(ROOT)
 HEADERS = RUNTIME / "headers"
@@ -34,7 +34,7 @@ def worker(variant):
     )
     with zipfile.ZipFile(archive) as z:
         for name in z.namelist():
-            if name.endswith(".dll") and name != "ggml-rpc.dll":
+            if name.endswith(".dll") and name not in {"ggml-rpc.dll", "mtmd.dll"}:
                 dest = OUT / name
                 data = z.read(name)
                 if not dest.exists() or dest.read_bytes() != data:
@@ -122,14 +122,90 @@ def assets():
         shutil.copy2(f, OUT)
 
 
+def package(variant):
+    """Only include explicit runtime assets. Never ship test profiles, recordings or GGUFs."""
+    out = ROOT / "release"
+    out.mkdir(exist_ok=True)
+    dest = out / f"Scope-0.2.0-windows-x64-{variant}.zip"
+    assets = [
+        "scope.exe",
+        "scope-worker.exe",
+        "index.html",
+        "style.css",
+        "ui.js",
+        "workspace.css",
+        "workspace.js",
+    ]
+    with zipfile.ZipFile(RUNTIME / (variant + ".zip")) as lib:
+        assets.extend(
+            name
+            for name in lib.namelist()
+            if name.endswith(".dll") and name not in {"ggml-rpc.dll", "mtmd.dll"}
+        )
+    crates = json.loads(
+        subprocess.check_output(
+            [
+                "cargo",
+                "metadata",
+                "--locked",
+                "--offline",
+                "--filter-platform",
+                "x86_64-pc-windows-msvc",
+                "--format-version",
+                "1",
+            ]
+        )
+    )
+    with zipfile.ZipFile(dest, "w", compression=zipfile.ZIP_DEFLATED, strict_timestamps=False) as z:
+        for name in assets:
+            z.write(OUT / name, "Scope/" + name)
+        for f in [
+            Path("README.md"),
+            Path("scope.png"),
+            Path("examples/bench.json"),
+            Path("ARCHITECTURE.md"),
+            Path("scope_trace.py"),
+            *Path("notices").glob("*.txt"),
+        ]:
+            z.write(f, "Scope/" + f.as_posix())
+        for name in ["react", "react-dom", "scheduler", "lucide-react"]:
+            z.write(
+                Path("node_modules") / name / "LICENSE",
+                "Scope/notices/" + name + ".txt",
+            )
+        for crate in crates["packages"]:
+            if not crate["source"]:
+                continue
+            directory = Path(crate["manifest_path"]).parent
+            for f in directory.glob("LICENSE*"):
+                if f.is_file():
+                    z.write(
+                        f,
+                        "Scope/notices/rust/"
+                        + crate["name"]
+                        + "-"
+                        + crate["version"]
+                        + "/"
+                        + f.name,
+                    )
+    with dest.open("rb") as data:
+        print(dest, hashlib.file_digest(data, "sha256").hexdigest())
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--only", choices=["worker", "ui", "host"])
     parser.add_argument("--cpu-only", action="store_true")
     parser.add_argument("--release", action="store_true")
+    parser.add_argument("--demo", action="store_true")
+    parser.add_argument("--package", action="store_true")
     args = parser.parse_args()
+    if args.package and (args.only or not args.release):
+        parser.error("Use --package with a full --release build")
     RUNTIME.mkdir(exist_ok=True)
     OUT.mkdir(exist_ok=True)
+    if args.demo:
+        demo()
     if args.only in (None, "worker"):
         worker("cpu" if args.cpu_only else "vulkan")
     if args.only in (None, "ui"):
@@ -139,3 +215,5 @@ if __name__ == "__main__":
         shutil.copy2(
             Path("target") / ("release" if args.release else "debug") / "scope.exe", OUT
         )
+    if args.package:
+        package("cpu" if args.cpu_only else "vulkan")
