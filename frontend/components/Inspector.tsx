@@ -2,12 +2,39 @@ import { useLayoutEffect, useRef } from "react";
 import { Context, Frame, fmt, piece } from "../types";
 import { Values } from "./Values";
 import type { Watches } from "./Watches";
-function Tensor({ frame: e }: { frame: Frame }) {
+function Tensor({ frame: e, ctx }: { frame: Frame; ctx: Context }) {
   const a = e.tensor;
   const max = Math.max(0.000001, ...a.values.map((v) => Math.abs(v ?? 0)));
   return (
     <>
       <div className="pad separated">
+        {a.scale != null && (
+          <p className="editNote">
+            Residual × {a.scale} applied before prediction 1. Activations show
+            the edited row.
+          </p>
+        )}
+        {a.attention && (
+          <div className="attention">
+            <strong>Attention · head {a.attention.head}</strong>
+            <p>Last prompt token → input positions</p>
+            <div>
+              {a.attention.weights.map((weight, i) => (
+                <div
+                  key={i}
+                  title={
+                    "Position " + i + " · " + (weight * 100).toFixed(4) + "%"
+                  }
+                >
+                  <small>{i}</small>
+                  <code>{ctx.d.input[i] ? piece(ctx.d.input[i]) : "—"}</code>
+                  <meter min="0" max="1" value={weight} />
+                  <span>{(weight * 100).toFixed(2)}%</span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         <div className="line">
           <strong>Activations</strong>
           <small>Last row · first {a.values.length}</small>
@@ -150,7 +177,7 @@ export function Inspector({ ctx, go, watches }: Props) {
                 </>
               )}
             </div>
-            {a && <Tensor frame={e} />}
+            {a && <Tensor frame={e} ctx={ctx} />}
             {e.kind === "token" && (
               <div className="pad separated">
                 <div className="line">

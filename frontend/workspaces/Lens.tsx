@@ -6,6 +6,16 @@ export function Lens({ ctx, go }: WorkspaceProps) {
   const token = ctx.events.find((e) => e.lens?.length);
   const [hover, setHover] = useState<number | null>(null);
   const [metric, setMetric] = useState("Probability");
+  const error = ctx.events.find((e) => e.lensError)?.lensError;
+  const caps = ctx.d.model?.capabilities;
+  if (!token && (error || caps?.lens === false))
+    return (
+      <div className="blank">
+        <h3>Logit lens unavailable</h3>
+        <p>{error || caps?.reason}</p>
+        <button onClick={() => go("Tokens")}>Inspect tokens</button>
+      </div>
+    );
   if (!token?.lens)
     return (
       <div className="blank">
@@ -72,6 +82,12 @@ export function Lens({ ctx, go }: WorkspaceProps) {
           <p>
             Token {token.number} · logit lens approximation ·{" "}
             {fmt(token.projectionMs)} ms separate projection
+            {ctx.d.settings?.scale != null &&
+              " · layer " +
+                ctx.d.settings.opLayer +
+                " × " +
+                ctx.d.settings.scale}
+            {ctx.d.settings?.head != null && " · flash attention off"}
           </p>
         </div>
         <button

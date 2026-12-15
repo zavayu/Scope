@@ -301,6 +301,34 @@ input[type="checkbox"] {
   margin: 0;
   accent-color: var(--accent);
 }
+#tier { color: #85caff; text-transform: none; }
+#advancedOps { margin-top: 10px; }
+#advancedOps small { display: block; margin-top: 7px; line-height: 1.45; }
+#advancedOps .fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.editNote { color: #fbc17c; }
+.attention { margin-bottom: 18px; }
+.attention > div { max-height: 200px; overflow: auto; }
+.attention > div > div {
+  display: grid;
+  grid-template-columns: 30px 1fr 1fr 61px;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 0;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.attention span { text-align: right; }
+.attention meter { width: 100%; }
+.attention code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.capabilities {
+  display: block;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  margin: 12px 0;
+}
+.capabilities strong { color: #85caff; }
+.capabilities p { margin: 6px 0; }
 .separated {
   border-top: 1px solid var(--line);
 }

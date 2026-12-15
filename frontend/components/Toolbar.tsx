@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { Pause, Play, RotateCcw, Square } from "lucide-react";
 import { Context, $ } from "../types";
 import { lockFields, persist } from "../sessionForm";
@@ -19,13 +19,22 @@ export function Toolbar({
 }) {
   const { d, offline, busy, send, settings } = ctx;
   const [picker, showPicker] = useState(false);
+  const loaded = useRef("");
 
   const paused = d.state === "paused",
     debug = activeMode === "Debug",
     lock = busy || offline || pending;
   const unavailable = offline || pending || disconnected;
   useLayoutEffect(() => {
-    lockFields(lock, debug);
+    lockFields(lock, debug, d.model);
+    if (d.state === "ready" && !offline && d.model && loaded.current !== d.id) {
+      loaded.current = d.id;
+      const context = $<HTMLInputElement>("context");
+      context.value = String(Math.min(+context.value, d.model.context, 4096));
+      for (const id of ["head", "scale", "opLayer", "bpLayer"])
+        $<HTMLInputElement>(id).value = "";
+      if (!d.model.chatTemplate) $<HTMLSelectElement>("chat").value = "";
+    }
     const temp = $<HTMLInputElement>("temp");
     const strategy = () => {
       $("strategy").textContent = +temp.value ? "Seeded" : "Greedy";
@@ -41,13 +50,15 @@ export function Toolbar({
       temp.removeEventListener("input", strategy);
       aside.removeEventListener("change", save);
     };
-  }, [lock, debug, offline, busy, d.id, activeMode]);
+  }, [lock, debug, offline, busy, d.id, activeMode, d.model?.sha256, d.state]);
   const modeHint = offline
     ? "Read-only snapshot"
     : debug
       ? paused
         ? "Paused · " + (d.reason || "boundary")
-        : "Layer capture adds overhead"
+        : d.model?.capabilities?.layers === false
+          ? "Token debugging"
+          : "Layer capture adds overhead"
       : "Token boundaries only";
   const status = offline
     ? "Offline · " + d.state
@@ -114,7 +125,12 @@ export function Toolbar({
             ? "Advance to the next block (F11)"
             : "Layer capture requires Debug mode"
         }
-        disabled={unavailable || !paused || !debug}
+        disabled={
+          unavailable ||
+          !paused ||
+          !debug ||
+          d.model?.capabilities?.layers === false
+        }
         onClick={() => send("layer")}
       >
         Step layer

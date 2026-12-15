@@ -75,12 +75,12 @@ export function useDebugger(reset: () => void) {
   return {
     ...stream,
     mode,
-    settings: () => settings(mode),
+    settings: () => settings(mode, snapshot?.model),
     changeMode: (value: string) => {
       setMode(value);
       persist(value);
     },
-    openRecording: (v: Snapshot) => stream.openRecording(v, settings(mode)),
+    openRecording: (v: Snapshot) => stream.openRecording(v, settings(mode, snapshot?.model)),
     busy,
     pending,
     send,

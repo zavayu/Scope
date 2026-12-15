@@ -58,6 +58,36 @@ test("trace import rejects a sampled token before evaluation", async () => {
   );
 });
 
+test("attention imports require one normalized row across input positions", async () => {
+  const trace = (weights) => ({
+    size: 1024,
+    text: async () =>
+      JSON.stringify({
+        ...initial,
+        model: { ...initial.model, heads: 2 },
+        events: [
+          ...initial.events,
+          {
+            id: 2,
+            kind: "layer",
+            pos: 0,
+            at: 1,
+            tensor: {
+              shape: [4],
+              bytes: 16,
+              values: [0],
+              scale: 0,
+              attention: { head: 1, weights },
+            },
+          },
+        ],
+      }),
+  });
+  await readTrace(trace([1]));
+  for (const row of [[0.5, 0.5], [0.3], ["1"], null])
+    await assert.rejects(readTrace(trace(row)), /attention/);
+});
+
 test("comparison excludes activations after token divergence and nonfinite samples", () => {
   const layer = (step, values) => ({
     kind: "layer",

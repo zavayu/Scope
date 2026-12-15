@@ -210,6 +210,55 @@ const assert = require("node:assert/strict");
     await click("unload");
     await state("idle");
     await page.screenshot({ path: "runtime/empty.png" });
+
+    await tab("Trace");
+    await click("debug");
+    for (const [file, tier] of [["mamba", "Universal"], ["gemma3", "Standard"], ["gpt2", "Deep"]]) {
+      const path = require("path").resolve("models/" + file + ".gguf");
+      if (!require("fs").existsSync(path)) continue;
+      await click("model");
+      await page.fill("#path", path);
+      await click("load");
+      await state("ready");
+      await page.waitForSelector('#tier:has-text("' + tier + '")');
+      assert.equal(await page.isEnabled("#capture"), tier === "Deep");
+      assert.equal(await page.isEnabled("#bpLayer"), tier !== "Universal");
+      await tab("Model");
+      await page.waitForSelector(".capabilities");
+      assert.ok((await page.innerText(".capabilities")).includes(tier));
+      await tab("Trace");
+      await page.check("#first");
+      await page.fill("#limit", "3");
+      if (tier === "Deep") {
+        if (!(await page.locator("#breaks").evaluate(el => el.open)))
+          await page.locator("#breaks summary").click();
+        await page.fill("#opLayer", "1");
+        await page.fill("#head", "1");
+        await page.fill("#scale", "0");
+      }
+      await click("run");
+      await state("paused");
+      assert.equal(await page.isEnabled("#layer"), tier !== "Universal");
+      await click("run");
+      await state("completed");
+      if (tier === "Deep") {
+        await page.locator('.row:has-text("head 1")').first().click();
+        await page.waitForSelector(".attention meter");
+        assert.ok(await page.isVisible(".editNote"));
+        await page.screenshot({ path: "runtime/attention.png" });
+        const downloaded = page.waitForEvent("download");
+        await click("save");
+        await page.setInputFiles("#file", await (await downloaded).path());
+        await page.waitForSelector("#state.offline");
+        await page.locator('.row:has-text("head 1")').first().click();
+        await page.waitForSelector(".attention meter");
+        assert.ok(await page.isVisible(".editNote"));
+      } else {
+        await tab("Lens");
+        await page.waitForSelector('h3:has-text("Logit lens unavailable")');
+        await tab("Trace");
+      }
+    }
     assert.deepEqual(errors, []);
     console.log("Edge UI passed");
   } finally {

@@ -11,8 +11,7 @@ export function Explore({ ctx }: WorkspaceProps) {
       <div className="blank">
         <h3>Inspect GGUF weights</h3>
         <p>
-          Load a dense Qwen2 model to browse the tensor directory and estimate
-          cache size.
+          Load a text GGUF to browse its weights and debugging capabilities.
         </p>
         <button onClick={() => $("model").click()}>Load model</button>
       </div>
@@ -24,18 +23,43 @@ export function Explore({ ctx }: WorkspaceProps) {
       t.name.toLowerCase().includes(query.toLowerCase()) &&
       (!dtype || t.dtype === dtype),
   );
-  const bytes = length * m.layers * m.kvHeads * (m.width / m.heads) * 4;
+  const bytes = length * (m.kvBytesPerToken || 0);
+  const caps = m.capabilities;
   return (
     <div className="surface">
       <div className="title">
         <div>
-          <h3>{m.name}</h3>
+          <h3>{m.name || m.file}</h3>
           <p>
             {m.description} · {m.device} · {m.file}
+            {(m.shards || 1) > 1 && " · " + m.shards + " shards"}
           </p>
         </div>
         <small>{m.params.toLocaleString()} parameters</small>
       </div>
+      {caps && (
+        <section className="capabilities">
+          <strong>
+            {m.arch} · {caps.tier} debugging
+          </strong>
+          <p>
+            {[
+              "Token sampling",
+              "Benchmarking",
+              caps.layers && "Layer stepping",
+              caps.lens && "Logit lens",
+              caps.attention && "Attention",
+              caps.intervention && "Residual scaling",
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </p>
+          {!!caps.operations.length && (
+            <p>Operations · {caps.operations.join(" · ")}</p>
+          )}
+          {caps.reason && <small>{caps.reason}</small>}
+        </section>
+      )}
       <div className="readings">
         <span>
           Blocks / width
@@ -56,23 +80,33 @@ export function Explore({ ctx }: WorkspaceProps) {
           Stored tensors<b>{mb(m.weightBytes)}</b>
         </span>
       </div>
-      <div className="filters">
-        <strong>KV cache estimate</strong>
-        <input
-          type="range"
-          min="128"
-          max={m.context}
-          step="128"
-          value={length}
-          onChange={(e) => setLength(+e.target.value)}
-        />
-        <span className="num">{length.toLocaleString()} positions</span>
-        <b className="mint">{mb(bytes)}</b>
-      </div>
-      <p>
-        FP16 keys and values, one sequence. Excludes padding, compute buffers
-        and weights. Model context limit {m.context.toLocaleString()}.
-      </p>
+      {bytes > 0 ? (
+        <>
+          <div className="filters">
+            <strong>KV cache estimate</strong>
+            <input
+              type="range"
+              min="128"
+              max={m.context}
+              step="128"
+              value={length}
+              onChange={(e) => setLength(+e.target.value)}
+            />
+            <span className="num">{length.toLocaleString()} positions</span>
+            <b className="mint">{mb(bytes)}</b>
+          </div>
+          <p>
+            FP16 keys and values, one sequence. Excludes padding, compute
+            buffers and weights. Model context limit{" "}
+            {m.context.toLocaleString()}.
+          </p>
+        </>
+      ) : (
+        <p>
+          Model context limit {m.context.toLocaleString()} · KV estimate
+          unavailable for this layout.
+        </p>
+      )}
       <details>
         <summary>Embedded chat template</summary>
         <pre>{m.chatTemplate || "Unavailable"}</pre>

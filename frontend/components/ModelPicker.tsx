@@ -33,6 +33,7 @@ export function ModelPicker({
     send("load", {
       path: path.current!.value,
       backend: $<HTMLSelectElement>("device").value,
+      tokenOnly: $<HTMLInputElement>("tokenOnly").checked,
     });
   }
   return (
@@ -49,7 +50,10 @@ export function ModelPicker({
         </button>
       </h2>
       <div className="pad">
-        <p>Choose a dense Qwen2 or Qwen2.5 GGUF file.</p>
+        <p>
+          Choose a decoder-only text GGUF. Scope checks available debugging
+          features on load.
+        </p>
         <label htmlFor="path">Model path</label>
         <div className="line">
           <input
@@ -75,11 +79,20 @@ export function ModelPicker({
             {d.gpu ? "Vulkan · " + d.gpu : "Vulkan unavailable"}
           </option>
         </select>
+        <label
+          className="check"
+          title="Skip the graph probe when loading unfamiliar models"
+        >
+          <input type="checkbox" id="tokenOnly" />
+          Token debugging only · skip graph probe
+        </label>
         <div id="metadata">
           {m && (
             <Values
               data={{
                 "Loaded model": m.description,
+                Architecture: m.arch,
+                Debugging: m.capabilities?.tier,
                 Parameters: m.params.toLocaleString(),
                 Layers: m.layers,
                 "Context limit": m.context,

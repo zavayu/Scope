@@ -28,6 +28,11 @@ export function History({ ctx, go }: WorkspaceProps) {
         .filter((e) => e.kind === "token")
         .map((e) => e.token.id);
       if (!prefix.length) throw Error("No tokens to replay");
+      const caps = ctx.d.model?.capabilities;
+      if (trace.settings.scale != null && !caps?.intervention)
+        throw Error("This model cannot replay the recorded residual edit");
+      if (trace.settings.head != null && !caps?.attention)
+        throw Error("This model cannot replay the recorded attention capture");
       const settings = {
         ...trace.settings,
         expectedInput: trace.input.map((t) => t.id),
@@ -41,8 +46,9 @@ export function History({ ctx, go }: WorkspaceProps) {
         norm: null,
         prob: null,
         opBreak: false,
+        opLayer: caps?.operations.length ? trace.settings.opLayer : null,
         lens:
-          (trace.settings.lens ?? Infinity) <= prefix.length
+          caps?.lens && (trace.settings.lens ?? Infinity) <= prefix.length
             ? trace.settings.lens
             : null,
       };

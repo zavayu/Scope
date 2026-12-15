@@ -17,7 +17,12 @@ function Label({ frame: e }: { frame: Frame }) {
   if (e.kind === "layer")
     return (
       <>
-        Layer {e.layer} <small>{e.tensor.name}</small>
+        Layer {e.layer}{" "}
+        <small>
+          {e.tensor.name}
+          {e.tensor.attention && " · head " + e.tensor.attention.head}
+          {e.tensor.scale != null && " · ×" + e.tensor.scale}
+        </small>
       </>
     );
   return (
@@ -116,8 +121,9 @@ export function ExecutionTrace({
             </strong>
             <p>
               {d.model
-                ? "Run the prompt to record inference events."
-                : "Choose a Qwen2 or Qwen2.5 GGUF to begin debugging."}
+                ? d.model.capabilities?.reason ||
+                  "Run the prompt to record inference events."
+                : "Choose a local text GGUF to begin debugging."}
             </p>
             {!busy && !d.model && (
               <button

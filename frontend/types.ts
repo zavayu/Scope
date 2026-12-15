@@ -31,6 +31,7 @@ export type Frame = Distribution & {
   forced: boolean;
   cached: boolean;
   lens?: LensRow[];
+  lensError?: string;
   projectionMs: number;
   memory: { rss: number; vram: number | null };
   last: number;
@@ -51,6 +52,8 @@ export type Frame = Distribution & {
     invalid: number;
     norm: number;
     values: (number | null)[];
+    attention?: { head: number; weights: number[] };
+    scale?: number;
   };
 };
 export type Settings = {
@@ -69,6 +72,8 @@ export type Settings = {
   token?: number | null;
   opLayer?: number | null;
   opBreak?: boolean;
+  head?: number | null;
+  scale?: number | null;
   entropy?: number | null;
   prob?: number | null;
   norm?: number | null;
@@ -84,6 +89,17 @@ export type Model = {
   device: string;
   backend: string;
   arch: string;
+  capabilities?: {
+    tier: "Universal" | "Standard" | "Deep";
+    layers: boolean;
+    operations: string[];
+    attention: boolean;
+    intervention: boolean;
+    lens: boolean;
+    reason: string;
+  };
+  kvBytesPerToken?: number;
+  shards?: number;
   description: string;
   params: number;
   weightBytes: number;
