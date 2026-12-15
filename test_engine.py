@@ -2,6 +2,16 @@ import unittest, time, os, json
 from engine import Engine, n
 
 
+class NativeBuffer(unittest.TestCase):
+    def test_logits_owned_after_native_reuse(self):
+        buf = (n.F * 3)(1.25, -2, 4)
+        row = n.copy_logits(n.c.cast(buf, n.c.POINTER(n.F)), 3)
+        buf[0] = 0
+        self.assertEqual(row.tolist(), [1.25, -2, 4])
+        with self.assertRaises(ValueError):
+            n.copy_logits(None, 3)
+
+
 class Integration(unittest.TestCase):
     def setUp(self):
         self.e = Engine()

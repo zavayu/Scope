@@ -6,16 +6,16 @@ Scope is a Windows x64 debugger for dense Qwen2 and Qwen2.5 GGUF models. It runs
 
 ## Launch
 
-From PowerShell in the repository, use 64-bit CPython with pip and Tk. Tested with CPython 3.14.0. Install the Microsoft Visual C++ x64 runtime if your machine lacks the DLLs required by the llama.cpp build. Vulkan needs a working GPU driver.
+From a terminal in the repository, use 64-bit CPython 3.11+ with pip and Tk. Tested with CPython 3.14.0. Install the Microsoft Visual C++ x64 runtime if your machine lacks the DLLs required by the llama.cpp build. Vulkan needs a working GPU driver.
 
-```powershell
-.\setup.ps1 -Demo
+```console
+python install.py --demo
 python app.py
 ```
 
-The setup script downloads the pinned Windows [llama.cpp b8157 release](https://github.com/ggml-org/llama.cpp/releases/tag/b8157), NumPy 2.4.2 and psutil 7.2.2 into the ignored `runtime` directory. The optional `-Demo` switch downloads the [Qwen2.5 0.5B Instruct Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) to `models/qwen.gguf` (491,400,032 bytes). Setup checks SHA-256 for the archive and demo weights. Weights are excluded from Git. Omit `-Demo` to supply your own trusted model. No network is needed after setup.
+The Python installer downloads the pinned Windows [llama.cpp b8157 release](https://github.com/ggml-org/llama.cpp/releases/tag/b8157), NumPy 2.4.2 and psutil 7.2.2 into the ignored `runtime` directory. The optional `--demo` switch downloads the [Qwen2.5 0.5B Instruct Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF) to `models/qwen.gguf` (491,400,032 bytes). Setup checks SHA-256 for the archive and demo weights. Weights are excluded from Git. Omit `--demo` to supply your own trusted model. No network is needed after setup.
 
-The standard build supports both backends. CPU is the initial selection. For a clean install without Vulkan libraries, run ` .\setup.ps1 -CpuOnly -Demo` in a fresh checkout. Close the server before replacing the runtime. If local script execution is blocked, review the script and run `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\setup.ps1 -Demo` for that invocation.
+The standard build supports both backends. CPU is the initial selection. For CPU only, run `python install.py --cpu-only --demo`. If dependencies are damaged, run `python install.py --repair` and restart the server. Setup tests imports, array conversion, linear algebra, sampling and telemetry in a separate process before switching `runtime/active.txt`. Existing servers keep their original files. Older runtime folders are retained to avoid modifying loaded DLLs.
 
 Use `python app.py --server` to open [the local UI](http://127.0.0.1:8765) yourself. Closing the window leaves the server and any session alive. Press Ctrl+C in the launching terminal to shut down and free the model. Use one local client at a time. Other clients on the machine can access the same session. Keep the server on loopback and use trusted GGUF files and traces.
 
@@ -32,7 +32,7 @@ Use `python app.py --server` to open [the local UI](http://127.0.0.1:8765) yours
 
 With the demo installed, run the following from the project root. Node and Edge are only required for the UI test.
 
-```powershell
+```console
 python -m unittest -v
 npm install --prefix runtime --no-audit --no-fund playwright-core@1.56.1
 node test_ui.cjs

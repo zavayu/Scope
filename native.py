@@ -5,12 +5,26 @@ import os, sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
-BIN = ROOT / "runtime"
+ACTIVE = ROOT / "runtime" / "active.txt"
+BIN = (
+    Path(os.environ["SCOPE_VERIFY_DIR"])
+    if "SCOPE_VERIFY_DIR" in os.environ
+    else (
+        ACTIVE.parent / ACTIVE.read_text().strip()
+        if ACTIVE.exists()
+        else ACTIVE.parent / "missing"
+    )
+)
 if not (BIN / "llama.dll").exists():
-    raise SystemExit("Missing local runtime. Run .\\setup.ps1 first.")
+    raise SystemExit("Missing local runtime. Run python install.py first.")
 sys.path.insert(0, str(BIN / "python"))
-import numpy as np
-import psutil
+try:
+    import numpy as np
+    import psutil
+    import numpy.linalg
+    import numpy.random
+except (ImportError, AttributeError, OSError) as exc:
+    raise SystemExit(f"Broken runtime ({exc}). Run python install.py --repair") from exc
 
 dll_dir = os.add_dll_directory(str(BIN))
 libs = [c.CDLL(str(BIN / name)) for name in ("ggml-base.dll", "ggml.dll", "llama.dll")]
@@ -108,6 +122,14 @@ batch = bind("llama_batch_get_one", Batch, P, I)
 logits = bind("llama_get_logits_ith", c.POINTER(F), P, I)
 eog = bind("llama_vocab_is_eog", B, P, I)
 piece = bind("llama_token_to_piece", I, P, I, P, I, I, B)
+
+
+def copy_logits(ptr, count):
+    """Own the vocabulary row before llama.cpp reuses its output buffer."""
+    if not ptr or count <= 0:
+        raise ValueError("Missing model logits")
+    row = (F * count).from_address(c.addressof(ptr.contents))
+    return np.frombuffer(row, dtype=np.float32).astype(np.float64)
 
 
 def snapshot(ptr):

@@ -21,7 +21,7 @@ BUSY = ("running", "paused", "loading", "stopping", "unloading")
 
 
 def sample(m, ptr, s, rng):
-    x = np.ctypeslib.as_array(ptr, shape=(m.n,)).astype(float)
+    x = n.copy_logits(ptr, m.n)
     if not np.isfinite(x).all():
         raise ValueError("Non-finite logits")
     raw = np.exp(x - x.max())
