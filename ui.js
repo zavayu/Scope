@@ -1,29 +1,5 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
-const icons = {
-  box: "M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7 5l9 5",
-  folder: "M2 6h8l2 2h10v12H2zM2 6V4h7l2 2",
-  save: "M12 2v13m-5-5 5 5 5-5M3 15v6h18v-6",
-  play: "M6 4l13 8-13 8z",
-  pause: "M8 5v14m8-14v14",
-  stop: "M5 5h14v14H5z",
-  restart: "M4 10a8 8 0 1 1 1 7M4 4v6h6",
-  layers: "M2 7l10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5",
-  step: "M4 5l11 7-11 7zM19 5v14",
-  pulse: "M1 12h6l3-9 4 18 3-9h6",
-  bug: "M7 10a5 5 0 0 1 10 0v6a5 5 0 0 1-10 0zM7 11h10M9 6 6 3m9 3 3-3M3 8l4 2m10 0 4-2M3 14h4m10 0h4M3 20l4-2m10 0 4 2M12 11v10",
-  tune: "M3 6h4m4 0h10M3 17h10m4 0h4M7 4h4v4H7zM13 15h4v4h-4z",
-  tree: "M4 4h6v5H4zM7 9v9h7m-7-6h7m0-2h6v4h-6zm0 6h6v4h-6z",
-  target: "M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0",
-  inspect: "M3 3h18v18H3zM14 3v18M6 8h5m-5 4h3",
-};
-const icon = (key) =>
-  '<svg width="16" height="16" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8"><path d="' +
-  icons[key] +
-  '"/></svg>';
-document
-  .querySelectorAll("[data-icon]")
-  .forEach((el) => el.insertAdjacentHTML("afterbegin", icon(el.dataset.icon)));
 const esc = (x) =>
   String(x ?? "").replace(/[&<>"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 const piece = (t) =>
@@ -35,9 +11,8 @@ const kv = (obj) =>
     .map(([k, v]) => "<div>" + k + "<b>" + esc(v) + "</b></div>")
     .join("") +
   "</div>";
-const empty = (key, title, body) =>
+const empty = (title, body) =>
   '<div class="empty">' +
-  icon(key) +
   "<strong>" +
   title +
   "</strong><p>" +
@@ -132,18 +107,16 @@ function controls() {
   $("state").textContent = offline ? "Offline · " + d.state : d.state;
   $("state").className = offline ? "offline" : d.state;
   $("backend").textContent = d.model?.backend || "";
-  $("model").innerHTML =
-    icon("box") + esc(d.model?.name || d.model?.file || "Load model");
+  $("model").textContent = d.model?.name || d.model?.file || "Load model";
   $("model").title = d.model
     ? [d.model.description, d.model.device, d.model.path].join(" · ")
     : "Choose a local GGUF";
   $("model").disabled = lock;
   $("open").disabled = busy || pending;
-  $("open").innerHTML =
-    icon("folder") + (offline ? "Return to live" : "Open trace");
+  $("open").textContent = offline ? "Return to live" : "Open trace";
   $("save").disabled = !events.length;
   $("compare").disabled = busy || !events.some((x) => x.kind === "token");
-  $("run").innerHTML = icon("play") + (paused && !offline ? "Continue" : "Run");
+  $("runLabel").textContent = paused && !offline ? "Continue" : "Run";
   $("run").disabled = offline || pending || !d.model || (busy && !paused);
   $("restart").disabled = lock || !d.settings || !d.model;
   $("opLayer").disabled = $("opBreak").disabled = lock || !debug;
@@ -182,6 +155,8 @@ function controls() {
     $("lens").disabled =
       lock || !debug;
   $("first").disabled = $("bpLayer").disabled = lock || !debug;
+  $("debug").setAttribute("aria-pressed", debug);
+  $("profile").setAttribute("aria-pressed", !debug);
   $("debug").classList.toggle("on", debug);
   $("profile").classList.toggle("on", !debug);
   $("modehint").textContent = offline
@@ -192,7 +167,7 @@ function controls() {
         : "Layer capture adds overhead"
       : "Token boundaries only";
   $("strategy").textContent = +$("temp").value ? "Seeded" : "Greedy";
-  $("follow").classList.toggle("on", follow);
+  $("follow").setAttribute("aria-pressed", follow);
   if (disconnected && !offline) {
     $("state").textContent = "Disconnected";
     $("state").className = "failed";
@@ -308,7 +283,6 @@ function inspect(e) {
   }
   if (!e) {
     panel.innerHTML = empty(
-      "inspect",
       "No event selected",
       "Select a trace event to inspect its tensor or token probabilities.",
     );
@@ -471,16 +445,14 @@ function trace() {
       d.settings.mode +
       (d.settings.prefix?.length ? " · replay" : "")
     : "";
-  $("follow").classList.toggle("on", follow);
+  $("follow").setAttribute("aria-pressed", follow);
   if (!current) {
     $("tree").innerHTML = d.model
       ? empty(
-          "tree",
           busy ? "Preparing context…" : "Ready to trace",
           "Run the prompt to record inference events.",
         )
       : empty(
-          "box",
           busy ? "Updating model…" : "Load a local model",
           "Choose a Qwen2 or Qwen2.5 GGUF to begin debugging.",
         );
@@ -542,16 +514,14 @@ function trace() {
       for (const y of items) {
         const label =
           y.kind === "operation"
-            ? icon("tree") + esc(y.tensor.name)
+            ? esc(y.tensor.name)
             : y.kind === "layer"
-              ? icon("layers") +
-                "Layer " +
+              ? "Layer " +
                 esc(y.layer) +
                 " <small>" +
                 esc(y.tensor.name) +
                 "</small>"
-              : icon("step") +
-                (y.forced ? "Forced " : "Sample ") +
+              : (y.forced ? "Forced " : "Sample ") +
                 piece(y.token) +
                 " <small>#" +
                 esc(y.token.id) +

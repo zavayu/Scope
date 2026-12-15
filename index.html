@@ -9,62 +9,45 @@
   </head>
   <body>
     <header>
-      <div class="brand">
-        <svg
-          width="28"
-          height="28"
-          viewBox="0 0 28 28"
-          fill="none"
-          stroke="currentColor"
-          stroke-width="2.4"
-        >
-          <path
-            d="M10 3H4v7m14-7h6v7M4 18v7h6m8 0h6v-7M1 14h8l3-6 4 12 3-6h8"
-          /></svg
-        >Scope
-      </div>
-      <span class="sub">Inference debugger</span><i></i>
-      <button id="model" data-icon="box">Load model</button
-      ><span id="backend"></span> <b class="spacer"></b
-      ><span id="state">Connecting</span><i></i>
-      <button id="open" data-icon="folder">Open trace</button
+      <div class="brand">Scope</div>
+      <div id="workspaces" role="navigation" aria-label="Workspaces"></div>
+      <b class="spacer"></b>
+      <button id="open">Open trace</button
       ><input hidden type="file" id="file" accept=".json" />
-      <button id="compare" data-icon="layers">Compare</button
+      <button id="compare">Compare</button
       ><input hidden type="file" id="other" accept=".json" />
-      <button id="save" data-icon="save">Export</button>
-      <button id="palette" title="Commands (Ctrl+Shift+P)">⌘</button>
+      <button id="save">Export</button>
+      <button id="palette" title="Commands (Ctrl+Shift+P)">Commands</button>
     </header>
-    <nav>
+    <nav aria-label="Debugger">
+      <button id="model">Load model</button>
+      <span id="backend"></span><i></i>
       <div class="switch">
-        <button id="debug" data-icon="bug">Debug</button
-        ><button id="profile" data-icon="pulse">Profile</button>
+        <button id="debug">Debug</button
+        ><button id="profile">Profile</button>
       </div>
-      <i></i
-      ><button
-        class="primary"
-        id="run"
-        data-icon="play"
-        title="Run or continue (F5)"
-      >
-        Run
+      <i></i>
+      <button class="primary" id="run" title="Run or continue (F5)">
+        <span id="runIcon"></span><span id="runLabel">Run</span>
       </button>
-      <button id="pause" data-icon="pause">Pause</button
-      ><button id="layer" data-icon="layers">Step layer</button
-      ><button id="token" data-icon="step" title="F10">Step token</button>
-      <button id="operation" data-icon="tree">Step op</button><i></i
-      ><button id="restart" data-icon="restart">Restart</button
-      ><button id="stop" data-icon="stop">Stop</button> <b class="spacer"></b
-      ><span id="modehint"></span>
+      <button id="pause"><span id="pauseIcon"></span>Pause</button>
+      <button id="layer" title="F11">Step layer</button>
+      <button id="token" title="F10">Step token</button>
+      <button id="operation">Step op</button>
+      <i></i>
+      <button id="restart"><span id="restartIcon"></span>Restart</button>
+      <button id="stop"><span id="stopIcon"></span>Stop</button>
+      <b class="spacer"></b>
+      <span id="modehint"></span><span id="state">Connecting</span>
     </nav>
     <div hidden id="error" role="alert"></div>
     <main>
-      <div id="rail"></div>
       <aside>
-        <h2 data-icon="tune">Session</h2>
+        <h2>Session</h2>
         <div class="pad">
           <div class="line">
-            <strong>Prompt</strong
-            ><select id="chat">
+            <label for="prompt"><strong>Prompt</strong></label
+            ><select id="chat" aria-label="Prompt format">
               <option value="">Raw</option>
               <option value="1">Chat template</option>
             </select>
@@ -207,9 +190,9 @@ The capital of France is</textarea
       </aside>
       <div class="split" id="leftSplit"></div>
       <section class="center">
-        <h2 data-icon="tree">
+        <h2>
           Execution trace <small id="session"></small><b class="spacer"></b
-          ><button id="follow" data-icon="target">Follow</button>
+          ><button id="follow">Follow</button>
         </h2>
         <div class="row headings">
           <span>Event</span><span>Position</span><span>Active</span
@@ -219,7 +202,7 @@ The capital of France is</textarea
       </section>
       <div class="split" id="rightSplit"></div>
       <section class="right">
-        <h2 data-icon="inspect">
+        <h2>
           Inspector <b class="spacer"></b><small id="selection"></small>
         </h2>
         <div id="inspector"></div>
@@ -227,32 +210,34 @@ The capital of France is</textarea
       <div id="workspace" hidden></div>
     </main>
     <footer>
-      <h2 data-icon="pulse">
-        Performance
-        <span id="legend"
-          ><em>Prefill</em><em>Decode</em><em>Sampling</em><em>Lens</em></span
-        ><b class="spacer"></b><small id="times"></small>
-      </h2>
-      <div id="metrics"></div>
-      <div id="timeline"></div>
+      <details open>
+        <summary>
+          Performance
+          <span id="legend"
+            ><em>Prefill</em><em>Decode</em><em>Sampling</em><em>Lens</em></span
+          ><b class="spacer"></b><small id="times"></small>
+        </summary>
+        <div id="metrics"></div>
+        <div id="timeline"></div>
+      </details>
     </footer>
     <dialog id="picker">
-      <h2 data-icon="box">
+      <h2>
         Local model<b class="spacer"></b
         ><button id="close" aria-label="Close">✕</button>
       </h2>
       <div class="pad">
         <p>Choose a dense Qwen2 or Qwen2.5 GGUF file.</p>
-        <label>Model path</label>
+        <label for="path">Model path</label>
         <div class="line">
           <input
             id="path"
             list="files"
             placeholder="C:\Models\model.gguf"
           /><datalist id="files"></datalist
-          ><button id="browse" data-icon="folder">Browse</button>
+          ><button id="browse">Browse</button>
         </div>
-        <label>Compute backend</label
+        <label for="device">Compute backend</label
         ><select id="device">
           <option>CPU</option>
           <option>Vulkan</option>
@@ -265,13 +250,13 @@ The capital of France is</textarea
       </div>
     </dialog>
     <dialog id="comparison">
-      <h2 data-icon="layers">
+      <h2>
         Run comparison<b class="spacer"></b
         ><button id="dismiss" aria-label="Close">✕</button>
       </h2>
       <div class="pad" id="diff"></div>
     </dialog>
-    <dialog id="commands"></dialog>
+    <dialog id="commands" aria-label="Commands"></dialog>
     <script src="workspace.js"></script>
     <script src="ui.js"></script>
   </body>

@@ -2,8 +2,6 @@ import { useState, useEffect } from "react";
 import {
   GitBranch,
   ArrowRight,
-  ScanLine,
-  SlidersHorizontal,
   ChevronRight,
 } from "lucide-react";
 import {
@@ -25,8 +23,7 @@ export function Lens({ ctx, go }: Props) {
   if (!token?.lens)
     return (
       <div className="blank">
-        <ScanLine />
-        <h3>Trace a prediction through the model</h3>
+        <h3>No lens data</h3>
         <p>
           In Debug, enable Logit lens and select an output token. Continue until
           Scope samples that token. A separate projection reads each block’s
@@ -121,6 +118,7 @@ export function Lens({ ctx, go }: Props) {
             {["Probability", "Rank", "Entropy"].map((name) => (
               <button
                 key={name}
+                aria-pressed={metric === name}
                 onClick={() => setMetric(name)}
                 className={metric === name ? "on" : ""}
               >
@@ -138,12 +136,6 @@ export function Lens({ ctx, go }: Props) {
           className="curve"
           onMouseLeave={() => setHover(null)}
         >
-          <defs>
-            <linearGradient id="area" x1="0" x2="0" y1="0" y2="1">
-              <stop stopColor="#8f7eff" stopOpacity=".35" />
-              <stop offset="1" stopColor="#8f7eff" stopOpacity="0" />
-            </linearGradient>
-          </defs>
           {ticks.map((p) => (
             <g key={p}>
               <line x1="36" x2="756" y1={y(p)} y2={y(p)} />
@@ -159,10 +151,9 @@ export function Lens({ ctx, go }: Props) {
               </text>
             </g>
           ))}
-          <polygon fill="url(#area)" points={"36,166 " + points + " 756,166"} />
           <polyline
             fill="none"
-            stroke="#b4a2ff"
+            stroke="var(--accent)"
             strokeWidth="2.4"
             points={points}
           />
@@ -179,14 +170,14 @@ export function Lens({ ctx, go }: Props) {
                   x2={x(i)}
                   y1={21}
                   y2={166}
-                  style={{ stroke: "#9283ec" }}
+                  style={{ stroke: "var(--muted)" }}
                 />
               )}
               <circle
                 cx={x(i)}
                 cy={position(r)}
                 r={focus.layer === i ? 5 : 3}
-                fill={r.rank === 1 ? "#5cdbb3" : "#b4a2ff"}
+                fill={r.rank === 1 ? "var(--green)" : "var(--accent)"}
               />
               {i % Math.ceil(rows.length / 24) === 0 && (
                 <text x={x(i)} textAnchor="middle" y="186">
@@ -255,7 +246,6 @@ export function Tokens({ ctx, go }: Props) {
   if (!e)
     return (
       <div className="blank">
-        <SlidersHorizontal />
         <h3>Waiting for a sample</h3>
         <p>
           Run a prompt or step one token to inspect its probability
@@ -421,7 +411,7 @@ function DistributionPanel({
               <td
                 style={{
                   background:
-                    "linear-gradient(90deg,#7962bc44 " +
+                    "linear-gradient(90deg,var(--selection) " +
                     100 * t.prob +
                     "%,transparent 0)",
                 }}

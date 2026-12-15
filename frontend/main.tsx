@@ -1,30 +1,13 @@
 import { createRoot } from "react-dom/client";
 import { createPortal } from "react-dom";
-import { useEffect, useState, useRef } from "react";
-import {
-  Workflow,
-  ScanLine,
-  ChartNoAxesCombined,
-  Boxes,
-  History as Clock,
-  Timer,
-  TextCursorInput,
-  Command,
-} from "lucide-react";
+import { Command } from "cmdk";
+import { Pause, Play, RotateCcw, Search, Square } from "lucide-react";
 import { Lens, Tokens } from "./predictions";
 import { Bench, Performance, History, Explore } from "./analysis";
 import { Context, $ } from "./types";
 
-const pages = [
-  ["Trace", Workflow],
-  ["Lens", ScanLine],
-  ["Tokens", TextCursorInput],
-  ["Performance", ChartNoAxesCombined],
-  ["Model", Boxes],
-  ["Bench", Timer],
-  ["History", Clock],
-] as const;
-const host = createRoot($("rail"));
+const pages = ["Trace", "Lens", "Tokens", "Performance", "Model", "Bench", "History"];
+const host = createRoot($("workspaces"));
 let current: Context,
   page = "Trace";
 function go(name: string) {
@@ -46,15 +29,18 @@ function render() {
   )[page];
   host.render(
     <>
-      {pages.map(([name, Icon], i) => (
+      {createPortal(<Play size={14} />, $("runIcon"))}
+      {createPortal(<Pause size={14} />, $("pauseIcon"))}
+      {createPortal(<RotateCcw size={14} />, $("restartIcon"))}
+      {createPortal(<Square size={14} />, $("stopIcon"))}
+      {pages.map((name, i) => (
         <button
           key={name}
-          className={page === name ? "active" : ""}
+          aria-current={page === name ? "page" : undefined}
           data-page={name}
           title={name + " · Alt+" + (i + 1)}
           onClick={() => go(name)}
         >
-          <Icon />
           {name}
         </button>
       ))}
@@ -81,35 +67,9 @@ Object.assign(window, {
 });
 const dialog = $("commands") as HTMLDialogElement;
 function Palette() {
-  const [q, set] = useState(""),
-    [index, focus] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const show = () => {
-      set("");
-      focus(0);
-      dialog.showModal();
-      input.current?.focus();
-    };
-    $("palette").onclick = show;
-    window.addEventListener("keydown", (e) => {
-      if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
-        e.preventDefault();
-        show();
-      }
-      if (
-        e.altKey &&
-        pages[+e.key - 1] &&
-        !document.querySelector("dialog[open]")
-      ) {
-        e.preventDefault();
-        go(pages[+e.key - 1][0]);
-      }
-    });
-  }, []);
   const commands: [string, () => void][] = [
     ...pages.map(
-      ([name]) =>
+      (name) =>
         ["Workspace · " + name, () => go(name)] as [string, () => void],
     ),
     ...[
@@ -118,6 +78,7 @@ function Palette() {
       "pause",
       "layer",
       "token",
+      "operation",
       "stop",
       "restart",
       "open",
@@ -140,48 +101,48 @@ function Palette() {
       },
     ],
   ];
-  const filtered = commands.filter(([label]) =>
-    label.toLowerCase().includes(q.toLowerCase()),
-  );
-  const pick = (i: number) => {
-    if (filtered[i]) {
-      dialog.close();
-      filtered[i][1]();
-    }
-  };
   return (
-    <div className="pad">
+    <Command className="pad" label="Commands" loop>
       <div className="line">
-        <Command />
-        <input
-          placeholder="Search commands and workspaces"
-          ref={input}
-          value={q}
-          onChange={(e) => {
-            set(e.target.value);
-            focus(0);
-          }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") pick(index);
-            if (e.key === "ArrowDown")
-              focus(Math.min(filtered.length - 1, index + 1));
-            if (e.key === "ArrowUp") focus(Math.max(0, index - 1));
-          }}
-        />
+        <Search />
+        <Command.Input autoFocus placeholder="Search commands and workspaces" />
       </div>
-      {filtered.map(([label], i) => (
-        <button
-          key={i}
-          className={index === i ? "chosen" : ""}
-          onClick={() => pick(i)}
-        >
-          {label}
-        </button>
-      ))}
-    </div>
+      <Command.List>
+        <Command.Empty>No matching commands</Command.Empty>
+        {commands.map(([label, run]) => (
+          <Command.Item
+            key={label}
+            value={label}
+            onSelect={() => {
+              dialog.close();
+              run();
+            }}
+          >
+            {label}
+          </Command.Item>
+        ))}
+      </Command.List>
+    </Command>
   );
 }
-createRoot(dialog).render(<Palette />);
+const palette = createRoot(dialog);
+function showCommands() {
+  if (document.querySelector("dialog[open]")) return;
+  dialog.showModal();
+  palette.render(<Palette />);
+}
+dialog.onclose = () => palette.render(null);
+$("palette").onclick = showCommands;
+window.addEventListener("keydown", (e) => {
+  if (document.querySelector("dialog[open]")) return;
+  if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "p") {
+    e.preventDefault();
+    showCommands();
+  } else if (e.altKey && pages[+e.key - 1]) {
+    e.preventDefault();
+    go(pages[+e.key - 1]);
+  }
+});
 for (const side of ["left", "right"]) {
   const split = $(side + "Split");
   const size = localStorage.getItem(side);
@@ -191,7 +152,7 @@ for (const side of ["left", "right"]) {
     if (!split.hasPointerCapture(e.pointerId)) return;
     const px =
       (side === "left"
-        ? e.clientX - $("rail").clientWidth
+        ? e.clientX
         : document.body.clientWidth - e.clientX) + "px";
     document.body.style.setProperty("--" + side, px);
     localStorage.setItem(side, px);

@@ -3,15 +3,16 @@
 }
 :root {
   color-scheme: dark;
-  --bg: #101216;
-  --panel: #15181e;
-  --line: #2a2e37;
+  --bg: #171819;
+  --panel: #1e2022;
+  --line: #35383b;
   --text: #e4e7ef;
-  --muted: #939dac;
-  --accent: #b4a2ff;
+  --muted: #a8afb7;
+  --accent: #79bafa;
   --green: #5cdbb3;
   --blue: #71b6f9;
   --amber: #f3bd6d;
+  --selection: #233c54;
   --mono: Consolas, monospace;
 }
 body {
@@ -23,7 +24,7 @@ body {
     sans-serif;
   height: 100vh;
   display: grid;
-  grid-template-rows: 57px 53px minmax(300px, 1fr) 184px;
+  grid-template-rows: 42px 43px minmax(300px, 1fr) auto;
   min-width: 1080px;
 }
 header,
@@ -41,38 +42,27 @@ button,
 header,
 nav,
 h2 {
-  padding: 0 18px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--line);
   gap: 10px;
   background: var(--panel);
 }
 header {
-  background: #111318;
+  background: #191b1d;
 }
 .brand {
-  font-size: 21px;
-  font-weight: 650;
-  letter-spacing: -0.6px;
-  gap: 10px;
+  font-size: 16px;
+  font-weight: 600;
+  padding-right: 10px;
 }
-.brand svg,
-h2 > svg,
-.on svg,
-.on,
 #backend,
-#strategy {
-  color: var(--accent);
-}
-.sub,
+#strategy,
 #modehint,
 small,
 label,
 .muted,
 p {
   color: var(--muted);
-}
-.sub {
-  font-size: 14px;
 }
 .spacer {
   flex: 1;
@@ -86,18 +76,18 @@ button,
 input,
 select,
 textarea {
-  border-radius: 5px;
-  border: 1px solid #343944;
+  border-radius: 2px;
+  border: 1px solid #43474c;
   font: inherit;
   color: inherit;
-  background: #1e222a;
+  background: #292c2f;
 }
 button {
   gap: 7px;
   font-weight: 500;
   cursor: pointer;
   padding: 0 10px;
-  height: 31px;
+  height: 28px;
   justify-content: center;
   white-space: nowrap;
 }
@@ -105,7 +95,7 @@ button:hover:enabled,
 summary:hover,
 .row:not(.headings):hover,
 .chip:hover {
-  background: #292e39;
+  background: #35393e;
   color: white;
 }
 button:disabled,
@@ -117,7 +107,7 @@ select:disabled {
 input,
 textarea,
 select {
-  background: #0f1116;
+  background: #151617;
   padding: 6px 9px;
   min-width: 0;
 }
@@ -139,15 +129,10 @@ pre,
   outline: 1px solid var(--accent);
 }
 #model {
-  max-width: 32vw;
+  max-width: 20vw;
   overflow: hidden;
   text-overflow: ellipsis;
   display: block;
-}
-#model svg {
-  vertical-align: -3px;
-  margin-right: 8px;
-  color: var(--accent);
 }
 #backend,
 #state,
@@ -157,7 +142,16 @@ small,
   font-size: 12px;
   font-weight: 500;
 }
+nav svg {
+  display: block;
+}
+#modehint {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
 #state {
+  margin-left: 8px;
   text-transform: capitalize;
   color: var(--muted);
 }
@@ -182,58 +176,43 @@ small,
   color: #ff818d;
 }
 nav {
-  gap: 6px;
+  gap: 5px;
 }
-.switch {
-  background: #0d1014;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-}
+header button,
+nav button,
 .switch button,
-#open,
 #follow,
 #close {
   background: transparent;
   border-color: transparent;
+  padding-inline: 8px;
 }
 .switch button {
-  height: 26px;
   color: var(--muted);
 }
 .switch .on,
-#follow.on {
-  background: #2c2841;
-  color: #c3b6ff;
+#follow[aria-pressed="true"] {
+  background: var(--selection);
+  color: var(--text);
 }
 .primary {
-  background: #b5a3ff;
-  color: #19132b;
-  border-color: transparent;
-  font-weight: 650;
-  min-width: 86px;
+  background: #1464a5;
+  color: white;
+  border-color: #327fc1;
+  min-width: 72px;
 }
 .primary:hover:enabled {
-  background: #c8bbff;
-  color: #17122b;
-}
-#pause svg {
-  color: var(--amber);
+  background: #1b76bf;
 }
 main {
   display: grid;
-  grid-template-columns: clamp(288px, 23vw, 390px) minmax(410px, 1fr) clamp(
-      342px,
-      28vw,
-      530px
-    );
   overflow: hidden;
 }
 aside,
 .right,
 .center {
   min-height: 0;
-  background: #13161b;
+  background: #1e2022;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #373c48 transparent;
@@ -255,7 +234,7 @@ aside,
 }
 h2 {
   font-size: 14px;
-  height: 43px;
+  height: 34px;
   flex-shrink: 0;
   margin: 0;
   font-weight: 600;
@@ -269,7 +248,7 @@ h2 {
   font-size: 12px;
 }
 .pad {
-  padding: 15px 18px;
+  padding: 12px 14px;
 }
 .line {
   justify-content: space-between;
@@ -285,11 +264,11 @@ strong {
 }
 textarea {
   width: 100%;
-  height: 76px;
+  height: 68px;
   resize: vertical;
   line-height: 1.55;
   padding: 10px;
-  margin-bottom: 13px;
+  margin-bottom: 9px;
   font-size: 14px;
 }
 .fields {
@@ -333,12 +312,12 @@ input[type="checkbox"] {
   font-size: 12px;
 }
 .chip {
-  background: #242238;
-  color: #c4b9ff;
+  background: #2d3034;
+  color: #e4e7ef;
   display: inline-block;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
-  border-radius: 4px;
+  border-radius: 2px;
   padding: 4px 6px;
   max-width: 100%;
 }
@@ -386,12 +365,12 @@ pre:empty:before {
   font: 12px "Segoe UI";
   color: var(--muted);
   cursor: default;
-  background: #15181e;
+  background: #1e2022;
   border-bottom: 1px solid var(--line);
 }
 .group {
   height: 36px;
-  background: #191c23;
+  background: #24272a;
   color: var(--text);
   font-weight: 600;
 }
@@ -412,7 +391,6 @@ pre:empty:before {
   height: 32px;
   margin-right: 7px;
 }
-.layer svg,
 .blue {
   color: var(--blue);
 }
@@ -425,8 +403,8 @@ pre:empty:before {
   color: var(--green);
 }
 .row.selected {
-  background: #2a2540;
-  color: #e4ddff;
+  background: var(--selection);
+  color: #e4e7ef;
   border-color: var(--accent);
 }
 .row.current > span:first-child:after {
@@ -435,30 +413,11 @@ pre:empty:before {
   font-size: 10px;
 }
 .empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  color: var(--muted);
-  min-height: 290px;
-  height: 100%;
-  padding: 25px;
-  gap: 12px;
+  padding: 24px 16px;
   line-height: 1.6;
 }
-.empty strong {
-  font-size: 15px;
-  color: var(--text);
-}
-.empty svg {
-  width: 35px;
-  height: 35px;
-  color: #8577c3;
-}
 .empty p {
-  margin: 0;
-  max-width: 260px;
+  margin: 4px 0;
 }
 .kv {
   display: grid;
@@ -490,7 +449,7 @@ pre:empty:before {
   background: linear-gradient(90deg, #519cf4, #282a35, #fb9670);
   height: 5px;
   flex: 1;
-  border-radius: 5px;
+  border-radius: 2px;
 }
 .cand {
   display: grid;
@@ -498,7 +457,7 @@ pre:empty:before {
   text-align: right;
   align-items: center;
   font-size: 12px;
-  height: 31px;
+  height: 28px;
   border-bottom: 1px solid #242832;
 }
 .cand span:first-child {
@@ -514,9 +473,26 @@ footer {
   background: var(--panel);
   border-top: 1px solid var(--line);
 }
-footer h2 {
-  height: 36px;
-  border: none;
+footer summary {
+  display: flex;
+  align-items: center;
+  height: 30px;
+  padding-inline: 14px;
+  margin: 0;
+  font-weight: 600;
+}
+footer summary::before {
+  content: "";
+  border: 4px solid transparent;
+  border-left-color: currentColor;
+  margin-right: 6px;
+}
+footer details[open] summary::before {
+  transform: rotate(90deg);
+  transform-origin: 2px center;
+}
+footer details[open] {
+  padding-bottom: 24px;
 }
 #legend {
   gap: 16px;
@@ -532,7 +508,7 @@ em:before {
   width: 8px;
   height: 8px;
   margin-right: 6px;
-  background: var(--accent);
+  background: #b7bec8;
   border-radius: 2px;
 }
 em:nth-child(2):before,
@@ -546,7 +522,7 @@ em:nth-child(3):before,
 #metrics {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
-  padding: 7px 0 11px;
+  padding: 3px 0 8px;
 }
 .metric {
   padding-left: 18px;
@@ -556,7 +532,7 @@ em:nth-child(3):before,
 }
 .metric b {
   font-weight: 500;
-  font-size: 17px;
+  font-size: 14px;
   color: var(--text);
   margin-right: 5px;
 }
@@ -564,10 +540,10 @@ em:nth-child(3):before,
   margin-top: 4px;
 }
 #timeline {
-  margin: 0 18px;
+  margin: 0 12px;
   position: relative;
   height: 47px;
-  background: #101218;
+  background: #171819;
   border-block: 1px solid var(--line);
 }
 .tick {
@@ -587,7 +563,7 @@ em:nth-child(3):before,
 .bar {
   height: 10px;
   position: absolute;
-  background: var(--accent);
+  background: #b7bec8;
   top: 6px;
   min-width: 1px;
   cursor: pointer;
@@ -606,7 +582,7 @@ dialog {
   background: var(--panel);
   color: inherit;
   border: 1px solid #404758;
-  border-radius: 9px;
+  border-radius: 2px;
   padding: 0;
 }
 dialog::backdrop {
@@ -630,13 +606,15 @@ dialog label {
   background: #452229;
   border: 1px solid #a34a5a;
   padding: 12px 20px;
-  border-radius: 6px;
+  border-radius: 2px;
   z-index: 4;
   cursor: pointer;
 }
 @media (max-width: 1220px) {
-  #modehint,
-  .sub {
+  nav button {
+    padding-inline: 5px;
+  }
+  #modehint {
     display: none;
   }
   .row {

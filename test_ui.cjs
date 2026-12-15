@@ -11,8 +11,9 @@ const assert = require("node:assert/strict");
     server.stdout.once("data", resolve);
     server.once("exit", () => reject(Error("Server exited")));
   });
-  const browser = await chromium.launch({ channel: "msedge", headless: true });
+  let browser;
   try {
+    browser = await chromium.launch({ channel: "msedge", headless: true });
     const page = await browser.newPage({
       viewport: { width: 1440, height: 900 },
     });
@@ -43,6 +44,12 @@ const assert = require("node:assert/strict");
     await page.fill("#limit", "16");
     await click("run");
     await state("paused");
+    await page.setViewportSize({ width: 1080, height: 720 });
+    assert.ok(await page.evaluate(() =>
+      document.documentElement.scrollWidth <= window.innerWidth &&
+      document.querySelector("#model").clientWidth >= 90
+    ));
+    await page.setViewportSize({ width: 1440, height: 900 });
     const heat = () => page.getAttribute(".heat span", "title");
     const first = await heat();
     await click("pinLayer");
@@ -50,7 +57,17 @@ const assert = require("node:assert/strict");
     await page.click("#watchList [data-watch]");
     await page.keyboard.press("Control+Shift+P");
     await page.waitForSelector("#commands[open]");
+    await page.keyboard.type("workspace lens");
+    await page.keyboard.press("Enter");
+    await page.waitForSelector('[data-page="Lens"][aria-current="page"]');
+    await page.keyboard.press("Alt+1");
+    await page.waitForSelector('[data-page="Trace"][aria-current="page"]');
+    await click("palette");
     await page.keyboard.press("Escape");
+    await page.locator("footer summary").click();
+    assert.equal(await page.isVisible("#timeline"), false);
+    await page.locator("footer summary").click();
+    assert.equal(await page.isVisible("#timeline"), true);
     await click("layer");
     await page.waitForSelector('.selected[data-id="3"]');
     assert.notEqual(await heat(), first);
@@ -177,7 +194,7 @@ const assert = require("node:assert/strict");
     console.log("Edge UI passed");
   } finally {
     server.kill();
-    await browser.close();
+    await browser?.close();
   }
 })().catch((e) => {
   console.error(e);

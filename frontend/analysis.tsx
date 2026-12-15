@@ -1,13 +1,10 @@
 import { useState, useEffect, useRef } from "react";
 import {
-  Box,
-  History as HistoryIcon,
   Trash2,
   Database,
   Timer,
   Play,
   ArrowRight,
-  Activity,
 } from "lucide-react";
 import { Context, Snapshot, Frame, $, fmt, mb, command } from "./types";
 type Props = { ctx: Context; go: (page: string) => void };
@@ -19,7 +16,6 @@ export function Explore({ ctx }: Props) {
   if (!m)
     return (
       <div className="blank">
-        <Box />
         <h3>Inspect GGUF weights</h3>
         <p>
           Load a dense Qwen2 model to browse the tensor directory and estimate
@@ -229,7 +225,6 @@ export function History({ ctx, go }: Props) {
       </div>
       {!runs.length && (
         <div className="blank">
-          <HistoryIcon />
           <h3>No recordings yet</h3>
           <p>
             Save a paused or finished run to inspect it later. Saving again
@@ -305,7 +300,6 @@ export function Performance({ ctx, go }: Props) {
   if (!tokens.length)
     return (
       <div className="blank">
-        <Activity />
         <h3>Run a prompt to profile inference</h3>
         <p>
           Profile mode skips graph callbacks. Debug adds per-layer

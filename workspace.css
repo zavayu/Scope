@@ -1,64 +1,25 @@
-:root {
-  --bg: #0e1116;
-  --panel: #151920;
-  --muted: #9ba6b8;
-  --line: #2a303b;
-  --accent: #b5a3ff;
-  --mono: "Cascadia Mono", Consolas, monospace;
-}
 main {
-  grid-template-columns: 76px clamp(270px, var(--left, 22vw), 30vw) 4px minmax(
+  grid-template-columns: clamp(270px, var(--left, 22vw), 30vw) 4px minmax(
       310px,
       1fr
     ) 4px clamp(316px, var(--right, 27vw), 35vw);
   grid-template-rows: minmax(0, 1fr);
 }
-#rail {
+#workspaces {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-  background: #11141a;
-  border-right: 1px solid var(--line);
-  padding: 9px 4px;
-  overflow: auto;
-  scrollbar-width: none;
+  align-self: stretch;
 }
-#rail button {
-  font-size: 10.5px;
-  color: #939fb3;
-  flex-direction: column;
-  gap: 5px;
-  min-height: 54px;
-  border: 0;
-  background: transparent;
-  padding: 0;
-  position: relative;
+#workspaces button {
+  height: 100%;
+  border-radius: 0;
+  border-width: 0 0 2px;
+  padding-inline: 13px;
+  color: var(--muted);
 }
-#rail button:hover {
-  background: #1d222c;
-}
-#rail button.active {
-  color: #c4b5ff;
-  background: #29253e;
-}
-#rail button.active:before {
-  content: "";
-  height: 26px;
-  width: 3px;
-  position: absolute;
-  left: -4px;
-  background: #b39aff;
-  border-radius: 0 4px 4px 0;
-}
-#rail svg {
-  width: 19px;
-  height: 19px;
-  stroke-width: 1.7;
-}
-#palette {
-  font-size: 16px;
-  padding: 0 8px;
-  background: transparent;
+#workspaces button[aria-current] {
+  border-color: var(--accent);
+  color: var(--text);
+  background: var(--panel);
 }
 #lens {
   padding: 2px 4px;
@@ -71,18 +32,21 @@ main {
 #commands input {
   flex: 1;
 }
-#commands button {
-  width: 100%;
-  justify-content: flex-start;
-  height: 33px;
-  border: none;
-  background: transparent;
+[cmdk-list] {
+  max-height: 55vh;
+  overflow: auto;
 }
-#commands button.chosen,
+[cmdk-item], [cmdk-empty] {
+  padding: 7px 10px;
+}
+[cmdk-item] {
+  cursor: pointer;
+}
+[cmdk-item][aria-selected="true"],
 .sequence .chosen {
-  background: #312c49;
-  color: #d1c6ff;
-  border-color: #7764bd;
+  background: var(--selection);
+  color: var(--text);
+  border-color: var(--accent);
 }
 .split {
   background: var(--line);
@@ -97,13 +61,13 @@ body[data-panel] :is(.center, .right, #rightSplit) {
   display: none;
 }
 #workspace {
-  grid-column: 4/-1;
+  grid-column: 3/-1;
   grid-row: 1;
   min-height: 0;
   overflow: auto;
   scrollbar-width: thin;
   scrollbar-color: #363c47 transparent;
-  background: #11141a;
+  background: var(--bg);
 }
 #workspace svg,
 #commands svg {
@@ -113,13 +77,13 @@ body[data-panel] :is(.center, .right, #rightSplit) {
 }
 .surface {
   margin: 0 auto;
-  padding: 23px 26px 45px;
+  padding: 16px 20px 32px;
   max-width: 1440px;
 }
 .surface h3,
 .blank h3 {
   margin: 0;
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 600;
   letter-spacing: -0.35px;
 }
@@ -149,7 +113,7 @@ body[data-panel] :is(.center, .right, #rightSplit) {
 .readings {
   border-block: 1px solid var(--line);
   padding: 15px 0;
-  margin: 15px 0 18px;
+  margin: 10px 0 14px;
 }
 .readings span {
   flex: 1;
@@ -162,7 +126,7 @@ body[data-panel] :is(.center, .right, #rightSplit) {
   border: 0;
 }
 .readings b {
-  font: 18px var(--mono);
+  font: 15px var(--mono);
   display: block;
   color: var(--text);
   margin-top: 5px;
@@ -187,14 +151,14 @@ body[data-panel] :is(.center, .right, #rightSplit) {
 #workspace th {
   font: 12px "Segoe UI";
   color: var(--muted);
-  background: #1a1e26;
+  background: var(--panel);
   position: sticky;
   top: 0;
   z-index: 1;
 }
 #workspace :is(th, td) {
   border-bottom: 1px solid var(--line);
-  padding: 9px 12px;
+  padding: 7px 10px;
   max-width: 26vw;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -205,16 +169,12 @@ body[data-panel] :is(.center, .right, #rightSplit) {
   font: 12px "Segoe UI";
 }
 #workspace tbody tr:hover {
-  background: #1c202c;
+  background: #292c2f;
 }
 #workspace .pick {
   cursor: pointer;
 }
 #workspace .plot {
-  background: #131720;
-  padding: 14px 18px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
   margin-bottom: 20px;
 }
 #workspace .curve {
@@ -232,31 +192,11 @@ body[data-panel] :is(.center, .right, #rightSplit) {
   stroke-dasharray: 3 3;
 }
 .blank {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 380px;
-  text-align: center;
-  gap: 8px;
-  color: #d5d9e4;
-}
-.blank p {
-  max-width: 440px;
-}
-#workspace .blank svg {
-  color: var(--accent);
-  height: 30px;
-  width: 30px;
-  margin-bottom: 8px;
+  padding: 24px 20px;
 }
 .filters {
-  padding: 11px 14px;
   flex-wrap: wrap;
-  background: #191e26;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  margin: 16px 0;
+  margin: 14px 0;
 }
 .filters input[type="search"],
 .filters > input[type="range"] {
@@ -345,16 +285,12 @@ body[data-panel] :is(.center, .right, #rightSplit) {
   color: var(--amber);
 }
 @media (max-width: 1240px) {
-  #rail {
-    padding-inline: 2px;
-  }
-  #rail button {
-    font-size: 10px;
+  #workspaces button {
+    padding-inline: 8px;
   }
   .surface {
     padding: 18px;
   }
-  .sub,
   #modehint,
   .layer small {
     display: none;
@@ -363,7 +299,7 @@ body[data-panel] :is(.center, .right, #rightSplit) {
     gap: 6px;
   }
   #model {
-    max-width: 230px;
+    max-width: 155px;
   }
   .row {
     font-size: 11px;
