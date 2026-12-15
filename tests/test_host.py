@@ -16,7 +16,7 @@ class Host(unittest.TestCase):
         self.proc.wait()
         self.proc.stdout.close()
 
-    def call(self, cmd, **extra):
+    def call(self, cmd, expected_error=None, **extra):
         data = json.dumps(dict(cmd=cmd, id=self.state["id"], **extra)).encode()
         v = json.load(
             http.urlopen(
@@ -28,7 +28,7 @@ class Host(unittest.TestCase):
                 timeout=8,
             )
         )
-        self.assertFalse(v.get("error"))
+        self.assertEqual(v.get("error"), expected_error)
         return v
 
     def wait(self, state):
@@ -84,6 +84,28 @@ class Host(unittest.TestCase):
         key = self.call("record")["runs"][0]["id"]
         self.assertEqual(self.call("recall", key=key)["events"], events)
         self.call("forget", key=key)
+
+    def test_token_only_override(self):
+        self.call(
+            "load",
+            path=str(pathlib.Path("models/qwen.gguf").resolve()),
+            backend="CPU",
+            tokenOnly=True,
+        )
+        self.wait("ready")
+        self.assertEqual(self.state["model"]["capabilities"]["tier"], "Universal")
+        self.call(
+            "run",
+            settings=dict(
+                mode="Debug", context=512, limit=2, prompt="The capital of France is"
+            ),
+        )
+        self.wait("paused")
+        self.assertEqual(self.state["output"], " Paris")
+        self.call("layer", expected_error="This model supports token stepping only")
+        self.call("token")
+        self.wait("completed")
+        self.assertEqual(self.state["output"], " Paris.")
 
     def test_crash(self):
         self.load()

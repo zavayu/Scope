@@ -29,7 +29,8 @@ int main() {
         if (cmd == "load") {
           auto start = Time::now();
           model = make_unique<Model>(request.at("path").get<string>(),
-                                     request.at("backend").get<string>());
+                                     request.at("backend").get<string>(),
+                                     request.value("tokenOnly", false));
           sendFrame({{"model", model->info},
                      {"load", ms(start)},
                      {"state", "ready"},

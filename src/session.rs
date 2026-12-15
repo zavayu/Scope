@@ -114,6 +114,11 @@ impl Session {
                 self.state["state"] = json!("stopping")
             }
             "continue" | "token" | "layer" | "operation" if state == "paused" => {
+                if matches!(action.as_str(), "layer" | "operation")
+                    && self.state["model"]["capabilities"]["layers"] == false
+                {
+                    return Err("This model supports token stepping only".into());
+                }
                 if action == "operation" && !self.state["settings"]["opLayer"].is_number() {
                     return Err("Choose a block for operation capture".into());
                 }

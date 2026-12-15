@@ -54,14 +54,12 @@ struct Digest {
     return hash;
   }
 };
-string fingerprint(const fs::path &p) {
-  Digest digest;
+void fingerprint(Digest &digest, const fs::path &p) {
   ifstream src(p, ios::binary);
   vector<char> block(1 << 20);
   while (src.read(block.data(), block.size()) || src.gcount())
     digest.add(block.data(), src.gcount());
   require(src.eof() && !src.bad(), "Unable to fingerprint model");
-  return digest.finish();
 }
 ggml_backend_dev_t gpu = nullptr;
 J memory() {
@@ -79,7 +77,9 @@ template <auto destroy> struct Dispose {
   void operator()(auto *p) const { destroy(p); }
 };
 template <class T, auto destroy> using Owner = unique_ptr<T, Dispose<destroy>>;
+#include "adapter.hpp"
 struct Model {
+  Adapter adapter;
   Owner<llama_model, llama_model_free> handle;
   Owner<ggml_context, ggml_free> meta;
   Owner<gguf_context, gguf_free> file;
@@ -93,7 +93,7 @@ struct Model {
     int len = llama_model_meta_val_str(handle.get(), name, b, sizeof b);
     return len > 0 && len < sizeof b ? string(b, len) : "";
   }
-  Model(string path, string backend)
+  Model(string path, string backend, bool tokenOnly)
       : path(path), accelerated(backend == "Vulkan") {
     auto p = fs::u8path(path);
     require(fs::is_regular_file(p) && fs::file_size(p) > 1024,
@@ -105,21 +105,54 @@ struct Model {
     meta.reset(data);
     require(file && meta, "Invalid or incomplete GGUF file");
     auto f = file.get();
+    int splitKey = gguf_find_key(f, "split.count");
+    int parts =
+        splitKey >= 0 && gguf_get_kv_type(f, splitKey) == GGUF_TYPE_UINT16
+            ? gguf_get_val_u16(f, splitKey)
+            : 1;
+    require(parts >= 1 && parts <= 999, "Unsupported shard count");
+    vector<char> prefix(path.size() + 1);
+    if (parts > 1)
+      require(llama_split_prefix(prefix.data(), prefix.size(), path.c_str(), 0,
+                                 parts) > 0,
+              "Open the first GGUF shard (00001) with all parts in the same "
+              "directory.");
     int key = gguf_find_key(f, "general.architecture");
-    require(key >= 0 && gguf_get_kv_type(f, key) == GGUF_TYPE_STRING &&
-                string(gguf_get_val_str(f, key)) == "qwen2",
-            "Select a dense Qwen2 or Qwen2.5 GGUF");
+    require(key >= 0 && gguf_get_kv_type(f, key) == GGUF_TYPE_STRING,
+            "GGUF has no architecture identifier");
+    adapter.arch = gguf_get_val_str(f, key);
     J weights = J::array();
     size_t bytes = 0;
-    for (int i = 0; i < gguf_get_n_tensors(f); i++) {
-      auto name = gguf_get_tensor_name(f, i);
-      auto t = ggml_get_tensor(data, name);
-      require(t, "Invalid tensor directory");
-      bytes += ggml_nbytes(t);
-      weights.push_back({{"name", name},
-                         {"shape", dims(t)},
-                         {"bytes", ggml_nbytes(t)},
-                         {"dtype", ggml_type_name(t->type)}});
+    Digest identity;
+    uint64_t totalSize = 0;
+    auto append = [&](gguf_context *f, ggml_context *data,
+                      const fs::path &part) {
+      totalSize += fs::file_size(part);
+      fingerprint(identity, part);
+      for (int i = 0; i < gguf_get_n_tensors(f); i++) {
+        auto name = gguf_get_tensor_name(f, i);
+        auto t = ggml_get_tensor(data, name);
+        require(t, "Invalid tensor directory");
+        bytes += ggml_nbytes(t);
+        weights.push_back({{"name", name},
+                           {"shape", dims(t)},
+                           {"bytes", ggml_nbytes(t)},
+                           {"dtype", ggml_type_name(t->type)}});
+      }
+    };
+    append(f, data, p);
+    for (int part = 1; part < parts; part++) {
+      vector<char> name(path.size() + 32);
+      require(llama_split_path(name.data(), name.size(), prefix.data(), part,
+                               parts) > 0,
+              "Invalid GGUF shard name");
+      ggml_context *extra = nullptr;
+      Owner<gguf_context, gguf_free> shard(
+          gguf_init_from_file(name.data(), {true, &extra}));
+      Owner<ggml_context, ggml_free> tensors(extra);
+      require(shard && tensors,
+              "Missing or invalid GGUF shard " + to_string(part + 1));
+      append(shard.get(), extra, fs::u8path(name.data()));
     }
     auto params = llama_model_default_params();
     ggml_backend_dev_t devices[] = {accelerated ? gpu : nullptr, nullptr};
@@ -127,13 +160,47 @@ struct Model {
     params.n_gpu_layers = accelerated ? 999 : 0;
     handle.reset(llama_model_load_from_file(path.c_str(), params));
     auto h = handle.get();
-    require(
-        h,
-        "Could not allocate model. Check available memory and file integrity.");
+    require(h, "Cannot load " + adapter.arch +
+                   " with llama.cpp b8157. Check architecture support, file "
+                   "integrity and memory.");
+    require(llama_model_has_decoder(h) && !llama_model_has_encoder(h) &&
+                !llama_model_is_diffusion(h) &&
+                adapter.arch.find("bert") == string::npos &&
+                field((adapter.arch + ".attention.causal").c_str()) != "false",
+            "Choose an autoregressive text decoder. Encoders and diffusion "
+            "models are unsupported.");
     width = llama_model_n_embd(h);
     layers = llama_model_n_layer(h);
     vocab = llama_model_get_vocab(h);
+    require(vocab, "This GGUF has no text vocabulary");
     count = llama_vocab_n_tokens(vocab);
+    require(count > 1, "Empty model vocabulary");
+    if (tokenOnly)
+      adapter.reason = "Token-only mode selected. Reload with automatic "
+                       "detection to inspect layers.";
+    else
+      adapter.inspect(h, f, data, accelerated, count);
+    if (parts > 1 && adapter.standard) {
+      adapter.lens = adapter.attention = false;
+      adapter.reason =
+          "Split weights support block inspection without projection.";
+    }
+    size_t kvBytes = 0;
+    if (adapter.standard && !llama_model_n_swa(h) && adapter.heads &&
+        width % adapter.heads == 0) {
+      auto headSize = [&](string suffix) -> size_t {
+        auto k =
+            gguf_find_key(f, (adapter.arch + ".attention." + suffix).c_str());
+        if (k < 0)
+          return width / adapter.heads;
+        return gguf_get_kv_type(f, k) == GGUF_TYPE_UINT32
+                   ? gguf_get_val_u32(f, k)
+                   : 0;
+      };
+      auto keys = headSize("key_length"), values = headSize("value_length");
+      if (keys && values)
+        kvBytes = 2 * (keys + values) * layers * llama_model_n_head_kv(h);
+    }
     Digest vocabHash;
     for (int id = 0; id < count; id++) {
       auto raw = piece(id);
@@ -146,12 +213,15 @@ struct Model {
     llama_model_desc(h, desc, sizeof desc);
     auto name = p.filename().u8string();
     info = {{"path", path},
-            {"sha256", fingerprint(p)},
+            {"sha256", identity.finish()},
+            {"shards", parts},
+            {"kvBytesPerToken", kvBytes},
             {"vocabHash", vocabHash.finish()},
             {"file", string(name.begin(), name.end())},
             {"name", field("general.name")},
-            {"size", fs::file_size(p)},
-            {"arch", "qwen2"},
+            {"size", totalSize},
+            {"arch", adapter.arch},
+            {"capabilities", adapter.describe()},
             {"description", desc},
             {"backend", backend},
             {"device", accelerated ? ggml_backend_dev_description(gpu) : "CPU"},
@@ -173,7 +243,13 @@ struct Model {
   string piece(int id) {
     char buf[1024];
     int size = llama_token_to_piece(vocab, id, buf, sizeof buf, 0, true);
-    require(size >= 0, "Token piece too long");
+    if (size < 0) {
+      string piece(-int64_t(size), '\0');
+      require(llama_token_to_piece(vocab, id, piece.data(), piece.size(), 0,
+                                   true) == -size,
+              "Invalid vocabulary entry");
+      return piece;
+    }
     return {buf, size_t(size)};
   }
   vector<int> tokenize(string prompt, bool chat) {
@@ -226,11 +302,11 @@ Vec project(Model &m, const Vec &rows) {
   auto norm = weight("output_norm.weight", m.width);
   int batch = m.accelerated ? 1 : m.layers;
   auto input = ggml_new_tensor_2d(c, GGML_TYPE_F32, m.width, batch);
-  int key = gguf_find_key(f, "qwen2.attention.layer_norm_rms_epsilon");
-  require(key >= 0 && gguf_get_kv_type(f, key) == GGUF_TYPE_FLOAT32,
-          "Missing RMS epsilon");
-  auto normalized =
-      ggml_mul(c, ggml_rms_norm(c, input, gguf_get_val_f32(f, key)), norm);
+  auto base = m.adapter.layerNorm ? ggml_norm(c, input, m.adapter.epsilon)
+                                  : ggml_rms_norm(c, input, m.adapter.epsilon);
+  auto normalized = ggml_mul(c, base, norm);
+  if (gguf_find_tensor(f, "output_norm.bias") >= 0)
+    normalized = ggml_add(c, normalized, weight("output_norm.bias", m.width));
   auto logits = ggml_mul_mat(c, output, normalized);
   if (gguf_find_tensor(f, "output.bias") >= 0)
     logits = ggml_add(c, logits, weight("output.bias", m.count));

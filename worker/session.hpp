@@ -17,6 +17,11 @@ struct Session {
   bool collect = false;
   vector<string> operations;
   Vec rows;
+  int opLayer = -1, head = -1;
+  string attentionName;
+  bool firstPrediction = false, intervene = false;
+  float scale = 1;
+  J attention;
   mutex gate;
   condition_variable cv;
   atomic_bool stopped = false;
@@ -86,7 +91,9 @@ struct Session {
     if (self.stopped || !self.error.empty())
       return !ask;
     if (ask)
-      return strncmp(t->name, "l_out-", 6) == 0 ||
+      return (self.firstPrediction && self.head >= 0 &&
+              self.attentionName == t->name) ||
+             strncmp(t->name, "l_out-", 6) == 0 ||
              find(self.operations.begin(), self.operations.end(), t->name) !=
                  self.operations.end();
     try {
@@ -97,6 +104,20 @@ struct Session {
     return true;
   }
   void capture(ggml_tensor *t) {
+    if (head >= 0 && attentionName == t->name) {
+      require(t->type == GGML_TYPE_F32 && ggml_is_contiguous(t) &&
+                  t->ne[0] > end && t->ne[1] > 0 && t->ne[2] > head &&
+                  t->ne[3] == 1,
+              "Unsupported attention layout. Clear Attention head.");
+      Vec weights(end + 1);
+      size_t offset = head * t->nb[2] + (t->ne[1] - 1) * t->nb[1];
+      ggml_backend_tensor_get(t, weights.data(), offset,
+                              weights.size() * sizeof(float));
+      double mass = accumulate(weights.begin(), weights.end(), 0.);
+      require(abs(mass - 1) < .005, "Incomplete attention distribution");
+      attention = {{"head", head}, {"weights", weights}};
+      return;
+    }
     bool block = strncmp(t->name, "l_out-", 6) == 0;
     double duration = active() - (block ? last : lastOperation);
     int index = stoi(strrchr(t->name, '-') + 1);
@@ -104,9 +125,16 @@ struct Session {
                 ggml_is_contiguous(t) && t->ne[0] == m.width,
             "Unexpected transformer boundary");
     int n = min(128, m.width);
-    Vec row(collect && block ? m.width : n);
+    bool edit = intervene && firstPrediction && block && index == opLayer;
+    Vec row((collect && block) || edit ? m.width : n);
     ggml_backend_tensor_get(t, row.data(), ggml_nbytes(t) - m.width * 4,
                             row.size() * 4);
+    if (edit) {
+      for (auto &value : row)
+        value *= scale;
+      ggml_backend_tensor_set(t, row.data(), ggml_nbytes(t) - row.size() * 4,
+                              row.size() * 4);
+    }
     if (collect && block)
       rows.insert(rows.end(), row.begin(), row.end());
     row.resize(n);
@@ -117,6 +145,13 @@ struct Session {
            {"dtype", "F32"},
            {"device", ggml_backend_buffer_name(t->buffer)},
            {"values", row}};
+    if (edit)
+      a["scale"] = scale;
+    if (firstPrediction && block && index == opLayer && head >= 0) {
+      require(!attention.is_null(),
+              "Attention unavailable. Clear Attention head.");
+      a["attention"] = move(attention);
+    }
     erase_if(row, [](float x) { return !isfinite(x); });
     a["invalid"] = n - row.size();
     if (!row.empty()) {
@@ -178,9 +213,34 @@ struct Session {
       require(v.is_null() || (v.is_number_integer() && v >= lo && v <= hi),
               "Invalid " + key + " position");
     }
-    if (debug && s["opLayer"].is_number_integer()) {
-      for (string name : {"attn_norm", "ffn_inp", "ffn_norm", "ffn_out"})
-        operations.push_back(name + "-" + to_string(s["opLayer"].get<int>()));
+    bool blocks = debug && m.adapter.standard;
+    if (debug) {
+      require(blocks || (s["layer"].is_null() && s["norm"].is_null()),
+              "This model supports token breakpoints only");
+      require(s["lens"].is_null() || m.adapter.lens,
+              "Logit lens unavailable for this model");
+      if (s["opLayer"].is_number_integer()) {
+        require(!m.adapter.ops.empty(),
+                "Operation capture unavailable for this model");
+        opLayer = s["opLayer"];
+        for (auto &name : m.adapter.ops)
+          operations.push_back(name + "-" + to_string(opLayer));
+      }
+      if (!s["head"].is_null()) {
+        require(opLayer >= 0 && m.adapter.attention &&
+                    s["head"].is_number_integer() && s["head"] >= 0 &&
+                    s["head"] < m.adapter.heads,
+                "Select an Ops layer and a valid attention head");
+        head = s["head"];
+        attentionName = "kq_soft_max-" + to_string(opLayer);
+      }
+      if (!s["scale"].is_null()) {
+        require(opLayer >= 0 && m.adapter.lens && s["scale"].is_number() &&
+                    s["scale"] >= -2 && s["scale"] <= 2,
+                "Select an Ops layer and residual scale between -2 and 2");
+        intervene = true;
+        scale = s["scale"];
+      }
     }
     auto ids = m.tokenize(s.at("prompt"), s.value("chat", false));
     if (s.contains("expectedInput"))
@@ -201,7 +261,9 @@ struct Session {
     cfg.n_batch = cfg.n_ubatch = 512;
     cfg.n_threads = cfg.n_threads_batch = 8;
     cfg.offload_kqv = cfg.op_offload = m.accelerated;
-    if (debug) {
+    if (blocks) {
+      if (head >= 0)
+        cfg.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
       cfg.cb_eval = hook;
       cfg.cb_eval_user_data = this;
     }
@@ -213,7 +275,8 @@ struct Session {
       int size = step ? 1 : min(512, int(ids.size()) - pos);
       end = pos + size - 1;
       bool sample = step || end + 1 == ids.size();
-      collect = debug && sample && s["lens"] == step + 1;
+      firstPrediction = sample && !step;
+      collect = blocks && sample && s["lens"] == step + 1;
       seen = 0;
       event(step ? "decode" : "prefill");
       auto batch = llama_batch_get_one(step ? &prev : ids.data() + pos, size);
@@ -223,7 +286,8 @@ struct Session {
         return;
       require(code == 0, "Decode failed");
       require(error.empty(), error);
-      require(!debug || seen == m.layers, "Incomplete block capture");
+      require(!blocks || seen == m.layers,
+              "Incomplete block capture. Retry in Profile.");
       auto x = llama_get_logits_ith(ctx.get(), -1);
       require(x, "Missing logits");
       event("evaluated", {{"begin", begin}, {"ms", active() - begin}});
@@ -239,18 +303,31 @@ struct Session {
         if (collect && !stopped) {
           double t = active();
           e["projectionBegin"] = t;
-          auto matrix = project(m, rows);
-          J lens = J::array();
-          for (int j = 0; j < m.layers && !stopped; j++) {
-            auto r = distribution(m, matrix.data() + j * m.count, J::object(),
-                                  nullptr, -1, prev);
-            lens.push_back({{"layer", j},
-                            {"top", r["top"][0]},
-                            {"entropy", r["entropy"]},
-                            {"prob", r["tracked"]},
-                            {"rank", r["rank"]}});
+          try {
+            auto matrix = project(m, rows);
+            double delta = 0, energy = 0;
+            for (int i = 0; i < m.count; ++i) {
+              double v = matrix[size_t(m.layers - 1) * m.count + i];
+              delta += (v - x[i]) * (v - x[i]);
+              energy += double(x[i]) * x[i];
+            }
+            require(
+                delta <= 0.0001 * max(energy, 1e-12),
+                "Final projection disagrees with native logits. Lens hidden.");
+            J lens = J::array();
+            for (int j = 0; j < m.layers && !stopped; j++) {
+              auto r = distribution(m, matrix.data() + j * m.count, J::object(),
+                                    nullptr, -1, prev);
+              lens.push_back({{"layer", j},
+                              {"top", r["top"][0]},
+                              {"entropy", r["entropy"]},
+                              {"prob", r["tracked"]},
+                              {"rank", r["rank"]}});
+            }
+            e["lens"] = move(lens);
+          } catch (const exception &ex) {
+            e["lensError"] = ex.what();
           }
-          e["lens"] = move(lens);
           e["projectionMs"] = active() - t;
         }
         if (stopped)
