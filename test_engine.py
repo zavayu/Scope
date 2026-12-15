@@ -58,6 +58,14 @@ class Integration(unittest.TestCase):
         ]
         print(backend, profile["output"], tokens(profile), tokens(debug), flush=True)
         self.assertEqual(tokens(profile), tokens(debug))
+        self.assertEqual(tokens(profile)[0], 12095)
+        for run in (profile, debug):
+            self.assertGreaterEqual(run["elapsed"], run["active"])
+            self.assertGreater(run["memory"]["rss"], 0)
+            for event in run["events"]:
+                self.assertLessEqual(event["at"], run["active"])
+                if event["kind"] == "token":
+                    self.assertEqual(event["top"][0], event["token"])
         self.assertTrue(
             all(
                 len(x["tensor"]["values"]) <= 128
@@ -86,6 +94,28 @@ class Integration(unittest.TestCase):
 
     def test_cpu(self):
         self.exercise("CPU")
+
+    def test_recover_from_failed_load_and_finish_last_step(self):
+        self.send("load", path=os.getenv("MODEL", "models/qwen.gguf"), backend="CPU")
+        original = self.wait("ready")
+        self.send("load", path="missing.gguf", backend="CPU")
+        self.assertEqual(self.wait("failed")["model"], original["model"])
+        self.send("run", settings=dict(limit=2, token=3))
+        self.assertIn("breakpoint", self.wait("failed")["error"])
+        self.send("run", settings=dict(limit=1))
+        paused = self.wait("paused")
+        with self.assertRaisesRegex(ValueError, "Session changed"):
+            self.send("continue", id=original["id"])
+        self.send("token", id=paused["id"])
+        end = self.wait("completed")
+        self.assertEqual(end["output"], " Paris")
+        self.assertEqual(end["events"][-1]["number"], 1)
+        self.assertEqual(
+            self.e.view(end["id"], len(paused["events"]))["events"],
+            end["events"][len(paused["events"]) :],
+        )
+        self.send("unload")
+        self.wait("idle")
 
     def test_batches_and_seed(self):
         self.send("load", path=os.getenv("MODEL", "models/qwen.gguf"), backend="CPU")

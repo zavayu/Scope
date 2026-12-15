@@ -107,6 +107,8 @@ class Engine:
             if cmd in ("load", "unload", "run", "restart"):
                 if self.state in BUSY:
                     raise ValueError("Stop the current session first")
+                if cmd == "load" and args.get("backend") not in ("CPU", "Vulkan"):
+                    raise ValueError("Choose CPU or Vulkan")
                 if cmd in ("run", "restart") and not self.model:
                     raise ValueError("Load a model first")
                 s = (
@@ -146,17 +148,17 @@ class Engine:
         state, error = "completed", None
         try:
             if cmd in ("load", "unload"):
-                with self.cv:
-                    old, self.model, self.load_ms = self.model, None, None
-                if old:
-                    old.close()
-                state = "idle"
+                model = load_ms = None
                 if cmd == "load":
                     t = clock()
                     model = n.Model(args["path"], args["backend"])
-                    with self.cv:
-                        self.model, self.load_ms = model, (clock() - t) * 1000
-                    state = "ready"
+                    load_ms = (clock() - t) * 1000
+                # Keep the previous model usable if the replacement fails.
+                with self.cv:
+                    old, self.model, self.load_ms = self.model, model, load_ms
+                if old:
+                    old.close()
+                state = "ready" if model else "idle"
             else:
                 self.generate()
         except Cancelled:
@@ -185,6 +187,8 @@ class Engine:
             )
             self.events.append(e)
             if kind not in ("layer", "token"):
+                return e
+            if kind == "token" and (e["eog"] or e["number"] == self.settings["limit"]):
                 return e
             hit = (
                 kind == "layer"
@@ -259,13 +263,16 @@ class Engine:
             if key in ("layer", "token") and v is None:
                 continue
             if (
-                not isinstance(v, (int, float))
+                type(v) not in (int, float)
                 or not low <= v <= high
                 or (key not in ("temp", "p") and type(v) != int)
             ):
                 raise ValueError(f"{key} must be between {low} and {high}")
+        if s["token"] is not None and s["token"] > s["limit"]:
+            raise ValueError("Token breakpoint exceeds the output limit")
         if (
             s["mode"] not in ("Debug", "Profile")
+            or not isinstance(s["prompt"], str)
             or not s["prompt"]
             or "\0" in s["prompt"]
         ):
