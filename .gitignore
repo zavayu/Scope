@@ -1,0 +1,6 @@
+runtime/
+models/
+*.gguf
+__pycache__/
+*.trace.json
+*.log
